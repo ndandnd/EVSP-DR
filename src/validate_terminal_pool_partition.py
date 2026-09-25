@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import time
 
-from run_terminal_energy_cg import save, sha, audit_energy
+from run_terminal_energy_cg import save, sha, audit_energy, resolve_inputs
 from config import BUS_COST_KX, CHARGING_STATIONS
 from audit_giro_known_columns import build_problem, HORIZON_MIN
 from expanded_path_realization import realize_expanded_path, realized_costs
@@ -74,10 +74,7 @@ def main():
     assert sha(pool)==summary['columns_sha256']
     for path,h in summary['input_hashes'].items():
         assert sha(path)==h
-    paths=[Path(path) for path in summary['input_hashes']]
-    instance=next(path for path in paths if 'Practice_Custom' in path.name)
-    tariff=next(path for path in paths if path.name.startswith('peak'))
-    data=next(path.parent for path in paths if path.name=='Ref_dict.csv')
+    data,instance,tariff=resolve_inputs(summary)
     problem=build_problem(data,str(instance),max_station_to_trip_wait_min=HORIZON_MIN)
     prices=load_station_hourly_prices(tariff,CHARGING_STATIONS)
     out=Path(args.out);out.mkdir(parents=True,exist_ok=False)

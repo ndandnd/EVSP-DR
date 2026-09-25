@@ -9,7 +9,7 @@ from itertools import combinations
 import json
 from pathlib import Path
 
-from run_terminal_energy_cg import audit_energy, save, sha
+from run_terminal_energy_cg import audit_energy, resolve_inputs, save, sha
 from terminal_energy_pricer import TerminalEnergyNetwork
 from validate_terminal_pool_partition import solve
 from audit_giro_known_columns import build_problem,HORIZON_MIN
@@ -49,14 +49,13 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument('--source',required=True);p.add_argument('--source-sha256',required=True)
     p.add_argument('--out',required=True)
+    p.add_argument('--seconds',type=float,default=3600)
+    p.add_argument('--threads',type=int,default=8)
     args=p.parse_args();source=Path(args.source);assert sha(source)==args.source_sha256
     summary=json.loads(source.read_text());selected_path=source.parent/'selected_routes.json'
     selected=json.loads(selected_path.read_text())
     for path,h in summary['input_hashes'].items():assert sha(path)==h
-    paths=[Path(path) for path in summary['input_hashes']]
-    instance=next(path for path in paths if 'Practice_Custom' in path.name)
-    tariff=next(path for path in paths if path.name.startswith('peak'))
-    data=next(path.parent for path in paths if path.name=='Ref_dict.csv')
+    data,instance,tariff=resolve_inputs(summary)
     problem=build_problem(data,str(instance),max_station_to_trip_wait_min=HORIZON_MIN)
     counts=Counter(t for r in selected for t in r['trips'])
     assert set(counts)==set(problem.trips)
@@ -75,8 +74,10 @@ def main():
     out=Path(args.out);out.mkdir(parents=True,exist_ok=False)
     save(out/'repair_routes.json',routes)
     result,chosen=solve(routes,problem.trips,target=summary['terminal_target_kwh'],
-                        cap=summary['fleet_cap'],seconds=3600,log_dir=out,threads=8)
+                        cap=summary['fleet_cap'],seconds=args.seconds,log_dir=out,threads=args.threads)
     result.update(source=str(source),source_sha256=sha(source),selected_source_sha256=sha(selected_path),
+                  tariff=str(tariff),tariff_sha256=sha(tariff),instance=str(instance),
+                  duplicate_trip_count=sum(c-1 for c in counts.values()),
                   treatment='remove duplicated trips from selected duties; optimize charging frontiers; exact-once selection',
                   generated_sequences=len(sequences),repair_columns=len(routes),
                   individual_replay_verified=bool(chosen),shared_capacity_validated=False,

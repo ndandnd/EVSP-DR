@@ -32,6 +32,29 @@ def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def resolve_inputs(summary):
+    """Return (data_dir, instance, tariff) recorded by a CG summary.
+
+    New summaries carry explicit roles. Legacy summaries list, in order, the
+    instance, tariff, Ref_dict.csv and par_ref_dhd.csv; the tariff is the one
+    path that is neither the instance nor a reference file (never a name prefix).
+    """
+    paths = [Path(path) for path in summary['input_hashes']]
+    if 'inputs' in summary:
+        roles = summary['inputs']
+        data, instance, tariff = (Path(roles[k]) for k in ('data_dir', 'instance', 'tariff'))
+        if {str(instance), str(tariff)} - {str(p) for p in paths}:
+            raise ValueError('declared inputs are not hash-authenticated')
+        return data, instance, tariff
+    references = [p for p in paths if p.name in {'Ref_dict.csv', 'par_ref_dhd.csv'}]
+    others = [p for p in paths if p not in references]
+    if len(references) != 2 or len(others) != 2 or len(paths) != 4:
+        raise ValueError('legacy summary input_hashes has an unexpected shape')
+    data = references[0].parent
+    instance, tariff = others  # run_terminal_energy_cg writes csv before prices
+    return data, instance, tariff
+
+
 def audit_energy(net, record):
     realized, detail = realize_expanded_path(
         net.problem, record, g_kwh=net.g, charge_kw=net.charge_kw,
@@ -216,6 +239,9 @@ def main():
     result['graph_seconds'] = graph_seconds
     result['input_hashes'] = {str(path): sha(path) for path in
                               [data/args.csv, Path(args.prices), data/'Ref_dict.csv', data/'par_ref_dhd.csv']}
+    # Explicit roles: postprocessing must not infer the tariff from a file name.
+    result['inputs'] = dict(data_dir=str(data), instance=str(data/args.csv),
+                            tariff=str(Path(args.prices)))
     result['physics'] = dict(battery_kwh=240, initial_kwh=240, charge_kw=350,
                             reserve_kwh=0, soc_step=2.5, time_step=5,
                             shared_capacity=False, charge_start_fee=0, coverage='cover')
