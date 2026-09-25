@@ -9,6 +9,7 @@ import json
 import math
 import os
 from pathlib import Path
+import sys
 import time
 
 import config
@@ -19,6 +20,8 @@ from config import BUS_COST_KX, CHARGING_STATIONS
 from expanded_path_realization import realize_expanded_path
 from terminal_energy_pricer import TerminalEnergyNetwork
 from utils_v2 import load_station_hourly_prices
+
+NO_SELECTION_EXIT = 3  # no selected_routes.json: stop afterok cleanup
 
 
 def save(path, value):
@@ -245,7 +248,16 @@ def main():
     result['physics'] = dict(battery_kwh=240, initial_kwh=240, charge_kw=350,
                             reserve_kwh=0, soc_step=2.5, time_step=5,
                             shared_capacity=False, charge_start_fee=0, coverage='cover')
+    # Explicit state so afterok dependents (cleanup) stop when the finite pool
+    # yields no selection; the full summary is saved first so that
+    # run_terminal_pool_fallback.py can consume it.
+    selected = (Path(args.out)/'selected_routes.json').is_file()
+    result['selection_state'] = 'selected' if selected else 'no_selection'
     save(Path(args.out)/'summary.json', result)
+    if not selected:
+        print('No selection from the finite-pool MIP (fleet_stage '
+              f"{result.get('fleet_stage')}); exiting {NO_SELECTION_EXIT}", flush=True)
+        sys.exit(NO_SELECTION_EXIT)
 
 
 if __name__ == '__main__':
