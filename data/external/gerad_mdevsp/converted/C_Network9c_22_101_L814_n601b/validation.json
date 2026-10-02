@@ -1,0 +1,110 @@
+{
+  "schema": "evsp-dr-gerad-local-validation-v1",
+  "converted": "C_Network9c_22_101_L814_n601b",
+  "trips": 60,
+  "max_trip2trip_min": 45,
+  "arcs_by_kind": {
+    "depot_trip": 60,
+    "depot_station": 2,
+    "trip_trip": 242,
+    "trip_station": 120,
+    "trip_depot": 60,
+    "station_trip": 120,
+    "station_depot": 2
+  },
+  "arcs_into_station": {
+    "2190L_0": 61,
+    "4808_0": 61
+  },
+  "build_seconds": 45.44790937518701,
+  "packed_arcs": 1091946,
+  "capacity_alternatives": 1978594,
+  "window_keys": 100128,
+  "soc_levels": 41,
+  "charge_start_fee": 0.0,
+  "pricing_calls": [
+    {
+      "name": "no_plug_duals",
+      "seconds": 0.04253745870664716,
+      "columns": 10,
+      "min_rc": -339977.26829901943,
+      "best_trips": [
+        1,
+        8,
+        15,
+        22,
+        27,
+        30,
+        33,
+        40,
+        47,
+        50,
+        55
+      ],
+      "best_charging": {
+        "stations": [
+          "4808_0",
+          "4808_0"
+        ],
+        "cst": [
+          439.0,
+          852.0
+        ],
+        "cet": [
+          442.24738585438723,
+          860.118464635968
+        ],
+        "kwh": [
+          0.0,
+          4.461669
+        ]
+      },
+      "stats": {
+        "active_minutes": 0,
+        "affected_keys": 0
+      }
+    },
+    {
+      "name": "synthetic_plug_duals",
+      "seconds": 0.9586864588782191,
+      "columns": 10,
+      "min_rc": -339977.26829901943,
+      "best_trips": [
+        1,
+        8,
+        15,
+        22,
+        27,
+        30,
+        33,
+        40,
+        47,
+        50,
+        55
+      ],
+      "best_charging": {
+        "stations": [
+          "4808_0",
+          "4808_0"
+        ],
+        "cst": [
+          439.0,
+          852.0
+        ],
+        "cet": [
+          442.24738585438723,
+          860.118464635968
+        ],
+        "kwh": [
+          0.0,
+          4.461669
+        ]
+      },
+      "stats": {
+        "active_minutes": 100,
+        "affected_keys": 37200,
+        "touched_arcs": 715500
+      }
+    }
+  ]
+}

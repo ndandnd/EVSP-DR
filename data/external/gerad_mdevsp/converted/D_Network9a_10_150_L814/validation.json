@@ -15,17 +15,18 @@
   "arcs_into_station": {
     "2190L_0": 56
   },
-  "build_seconds": 17.788886500056833,
+  "build_seconds": 8.462558874860406,
   "packed_arcs": 732408,
   "capacity_alternatives": 722840,
   "window_keys": 37232,
   "soc_levels": 41,
+  "charge_start_fee": 0.0,
   "pricing_calls": [
     {
       "name": "no_plug_duals",
-      "seconds": 0.035710124764591455,
+      "seconds": 0.032346165738999844,
       "columns": 10,
-      "min_rc": -259985.25784243687,
+      "min_rc": -259990.25784243687,
       "best_trips": [
         0,
         7,
@@ -58,9 +59,9 @@
     },
     {
       "name": "synthetic_plug_duals",
-      "seconds": 2.2169472500681877,
+      "seconds": 0.79132300009951,
       "columns": 10,
-      "min_rc": -259985.25784243687,
+      "min_rc": -259990.25784243687,
       "best_trips": [
         0,
         7,

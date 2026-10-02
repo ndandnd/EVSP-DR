@@ -45,6 +45,12 @@ class GeradFormatTests(unittest.TestCase):
         self.assertAlmostEqual(gm.trip_energy_kwh(inst, trip), expected, places=9)
         self.assertAlmostEqual(gm.deadhead_kwh(28), 28 * 0.315, places=12)
 
+    def test_times_past_midnight_round_trip(self):
+        from audit_giro_known_columns import _total_minutes
+        self.assertEqual(gm._hhmm(1469), '24:29')
+        self.assertEqual(_total_minutes('24:29'), 1469)
+        self.assertEqual(_total_minutes(gm._hhmm(1474)), 1474)  # latest arrival in the whole set
+
     def test_charging_curve(self):
         self.assertAlmostEqual(gm.curve_energy(55), 84.6835, places=6)
         self.assertAlmostEqual(gm.curve_energy(69), 84.6835 + 14 * 0.716, places=6)

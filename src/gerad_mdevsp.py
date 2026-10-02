@@ -429,6 +429,8 @@ def validate(converted_dir, *, max_trip2trip_min=BETA_MIN, soc_step=2.5, block_m
     synthetic 100-minute plug dual block at the first mapped station).  Writes validation.json."""
     import time
     import config
+    config.CHARGE_START_COST = 0.0  # driver default (--start-fee 0); binds only if the pricers are not yet imported
+    import event_pricer_network
     from audit_giro_known_columns import STATIONS, build_problem
     from capacity_event_pricer import CapacityTerminalNetwork
     from utils_v2 import load_station_hourly_prices
@@ -466,7 +468,8 @@ def validate(converted_dir, *, max_trip2trip_min=BETA_MIN, soc_step=2.5, block_m
                   max_trip2trip_min=max_trip2trip_min, arcs_by_kind=dict(arcs_by_kind),
                   arcs_into_station=dict(arcs_into_station), build_seconds=build_s, packed_arcs=int(net.n_arcs),
                   capacity_alternatives=int(net.n_alternatives), window_keys=int(len(net.key_arrival)),
-                  soc_levels=len(net.grid), pricing_calls=calls)
+                  soc_levels=len(net.grid), charge_start_fee=float(event_pricer_network.CHARGE_START_COST),
+                  pricing_calls=calls)
     (converted / 'validation.json').write_text(json.dumps(report, indent=2, default=str))
     return report
 

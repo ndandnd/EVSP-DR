@@ -1,0 +1,164 @@
+{
+  "schema": "evsp-dr-gerad-local-validation-v1",
+  "converted": "E_Network6a_16_10_L26-38_n551",
+  "trips": 55,
+  "max_trip2trip_min": 45,
+  "arcs_by_kind": {
+    "depot_trip": 55,
+    "depot_station": 2,
+    "trip_trip": 154,
+    "trip_station": 110,
+    "trip_depot": 55,
+    "station_trip": 110,
+    "station_depot": 2
+  },
+  "arcs_into_station": {
+    "2190L_0": 56,
+    "4808_0": 56
+  },
+  "build_seconds": 24.609962916933,
+  "packed_arcs": 1213376,
+  "capacity_alternatives": 2037676,
+  "window_keys": 97383,
+  "soc_levels": 41,
+  "charge_start_fee": 0.0,
+  "pricing_calls": [
+    {
+      "name": "no_plug_duals",
+      "seconds": 0.04079533275216818,
+      "columns": 10,
+      "min_rc": -1259873.3519516794,
+      "best_trips": [
+        0,
+        3,
+        4,
+        5,
+        6,
+        9,
+        12,
+        15,
+        18,
+        21,
+        22,
+        23,
+        24,
+        28,
+        29,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        52,
+        53,
+        54
+      ],
+      "best_charging": {
+        "stations": [
+          "4808_0",
+          "4808_0",
+          "4808_0"
+        ],
+        "cst": [
+          420.0,
+          982.0,
+          1276.0
+        ],
+        "cet": [
+          442.7317009807105,
+          1007.9790868350977,
+          1290.6132363447425
+        ],
+        "kwh": [
+          29.905002,
+          35.466669,
+          0.0
+        ]
+      },
+      "stats": {
+        "active_minutes": 0,
+        "affected_keys": 0
+      }
+    },
+    {
+      "name": "synthetic_plug_duals",
+      "seconds": 0.5454363753087819,
+      "columns": 10,
+      "min_rc": -1259873.3519516794,
+      "best_trips": [
+        0,
+        3,
+        4,
+        5,
+        6,
+        9,
+        12,
+        15,
+        18,
+        21,
+        22,
+        23,
+        24,
+        28,
+        29,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        52,
+        53,
+        54
+      ],
+      "best_charging": {
+        "stations": [
+          "4808_0",
+          "4808_0",
+          "4808_0"
+        ],
+        "cst": [
+          420.0,
+          982.0,
+          1276.0
+        ],
+        "cet": [
+          442.7317009807105,
+          1007.9790868350977,
+          1290.6132363447425
+        ],
+        "kwh": [
+          29.905002,
+          35.466669,
+          0.0
+        ]
+      },
+      "stats": {
+        "active_minutes": 100,
+        "affected_keys": 18447,
+        "touched_arcs": 387761
+      }
+    }
+  ]
+}

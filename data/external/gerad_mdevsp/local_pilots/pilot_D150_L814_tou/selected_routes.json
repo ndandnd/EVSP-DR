@@ -1,0 +1,1079 @@
+[
+  {
+    "trips": [
+      3,
+      13,
+      22,
+      25,
+      30,
+      39,
+      46
+    ],
+    "route_nodes": [
+      "PARX_0",
+      3,
+      13,
+      22,
+      25,
+      "2190L_0",
+      30,
+      39,
+      46,
+      "PARX_0"
+    ],
+    "charging_stops": {
+      "stations": [
+        "2190L_0"
+      ],
+      "cst": [
+        829.3763070728064
+      ],
+      "cet": [
+        831.0
+      ],
+      "kwh": [
+        0.0
+      ]
+    },
+    "expanded_grid_charging_stops": {
+      "stations": [
+        "2190L_0"
+      ],
+      "cst": [
+        829.3763070728064
+      ],
+      "cet": [
+        831.0
+      ],
+      "kwh": [
+        2.5
+      ]
+    },
+    "cost": 100001.25,
+    "continuous_realization": {
+      "schema": "evsp-dr-event-path-continuous-realization-v1",
+      "trip_sequence_sha256": "dd827395a4099b214c3ea4e85063021878789d2268ba22c9497b695137799b84",
+      "route_nodes_sha256": "aef4a0a4a83d14b88bd67d7da27d660bff18a638e2a7897d02fc029281af92bd",
+      "recorded_charging_sha256": "44b07cb9729f7fccddbb0bfa306d62c450da036ad13dee1c82f238a0fe107045",
+      "realized_charging_sha256": "74fe9c382e5e50858255bf9ae6edf3f87c63bd3d1f4f029dd9a6401cc1580d47",
+      "station_choice_preserved": true,
+      "charging_windows_preserved": true,
+      "trip_sequence_preserved": true,
+      "recorded_total_kwh": 2.5,
+      "realized_total_kwh": 0.0,
+      "continuous_terminal_soc_kwh": 11.89333100000001,
+      "expanded_grid_terminal_soc_kwh": 5.368333,
+      "discarded_grid_residual_kwh": 9.02499800000001,
+      "changed": true,
+      "charge_kw": 92.382,
+      "block_min": 5,
+      "pricing_cost_semantics": "expanded_grid_cost_unchanged",
+      "continuous_cost_pricing_certified": false,
+      "pricing_certificate_scope": "conservative_expanded_grid_model_only",
+      "time_model": "event",
+      "irregular_charging_windows_accepted": true,
+      "mapping_sha256": "2e53ccd78a9ad3cf7f674c0705edbe543cdbcea47a36cd3f8f0b39810f321b4a"
+    },
+    "expanded_grid_cost": 100001.25,
+    "continuous_realized_cost": 100000.0,
+    "continuous_realized_charging_blocks": [
+      {
+        "stop_index": 0,
+        "block_index": 0,
+        "station": "2190L_0",
+        "start_min": 829.3763070728064,
+        "end_min": 831.0,
+        "realized_kwh": 0.0,
+        "expanded_grid_kwh": 2.499999999999967,
+        "tariff_hour": 13,
+        "tariff_key": "2190L:13",
+        "price_per_kwh": 0.5
+      }
+    ],
+    "continuous_realized_charging_blocks_json_bytes": 218,
+    "cost_semantics": "expanded_grid_cost",
+    "master_cost_semantics": "expanded_grid_cost",
+    "continuous_cost_pricing_certified": false,
+    "physical_realization": {
+      "status": "valid_event_time_realized",
+      "time_model": "event",
+      "realization_schema": "evsp-dr-event-path-continuous-realization-v1",
+      "realization_mapping_sha256": "2e53ccd78a9ad3cf7f674c0705edbe543cdbcea47a36cd3f8f0b39810f321b4a",
+      "continuous_realized_charging_blocks_schema": "evsp-dr-continuous-realized-charging-blocks-v1",
+      "continuous_realized_charging_blocks_sha256": "ce2afe941d567c7421b4aded669b7afc62165f6fe57af77f60c4a452bb9c0175",
+      "continuous_cost_pricing_certified": false
+    },
+    "terminal_energy_kwh": 5.368333,
+    "capacity_occupancy": [
+      [
+        "2190L",
+        829,
+        1
+      ],
+      [
+        "2190L",
+        830,
+        1
+      ]
+    ],
+    "continuous_terminal_energy_kwh": 11.89333100000001
+  },
+  {
+    "trips": [
+      3,
+      14,
+      23,
+      27,
+      33,
+      42,
+      50
+    ],
+    "route_nodes": [
+      "PARX_0",
+      3,
+      14,
+      23,
+      "2190L_0",
+      27,
+      33,
+      42,
+      50,
+      "PARX_0"
+    ],
+    "charging_stops": {
+      "stations": [
+        "2190L_0"
+      ],
+      "cst": [
+        720.0
+      ],
+      "cet": [
+        721.6236929271936
+      ],
+      "kwh": [
+        0.0
+      ]
+    },
+    "expanded_grid_charging_stops": {
+      "stations": [
+        "2190L_0"
+      ],
+      "cst": [
+        720.0
+      ],
+      "cet": [
+        721.6236929271936
+      ],
+      "kwh": [
+        2.5
+      ]
+    },
+    "cost": 100001.25,
+    "continuous_realization": {
+      "schema": "evsp-dr-event-path-continuous-realization-v1",
+      "trip_sequence_sha256": "d96ee7a256b2353e174fdcd9064515633cda34c7f9fdd03910ead20444225bca",
+      "route_nodes_sha256": "473af10db3e2e5839188b69eec5729368850dbd13e1465187c94daf9346a2a1e",
+      "recorded_charging_sha256": "0c81b37353ea7562af02f8eb74a62a51129ca3c20ec72372aa8c6b3c5b130b67",
+      "realized_charging_sha256": "b47b43541b18de116281ea4526965113b5e9f4a896e7071284dc9e50c5f4e359",
+      "station_choice_preserved": true,
+      "charging_windows_preserved": true,
+      "trip_sequence_preserved": true,
+      "recorded_total_kwh": 2.5,
+      "realized_total_kwh": 0.0,
+      "continuous_terminal_soc_kwh": 8.11333100000001,
+      "expanded_grid_terminal_soc_kwh": 2.868333,
+      "discarded_grid_residual_kwh": 7.74499800000001,
+      "changed": true,
+      "charge_kw": 92.382,
+      "block_min": 5,
+      "pricing_cost_semantics": "expanded_grid_cost_unchanged",
+      "continuous_cost_pricing_certified": false,
+      "pricing_certificate_scope": "conservative_expanded_grid_model_only",
+      "time_model": "event",
+      "irregular_charging_windows_accepted": true,
+      "mapping_sha256": "55548ec7888a77868a82594ef00cf87e4d4093df4c4c0f7a49cd8d518b0f2372"
+    },
+    "expanded_grid_cost": 100001.25,
+    "continuous_realized_cost": 100000.0,
+    "continuous_realized_charging_blocks": [
+      {
+        "stop_index": 0,
+        "block_index": 0,
+        "station": "2190L_0",
+        "start_min": 720.0,
+        "end_min": 721.6236929271936,
+        "realized_kwh": 0.0,
+        "expanded_grid_kwh": 2.499999999999967,
+        "tariff_hour": 12,
+        "tariff_key": "2190L:12",
+        "price_per_kwh": 0.5
+      }
+    ],
+    "continuous_realized_charging_blocks_json_bytes": 218,
+    "cost_semantics": "expanded_grid_cost",
+    "master_cost_semantics": "expanded_grid_cost",
+    "continuous_cost_pricing_certified": false,
+    "physical_realization": {
+      "status": "valid_event_time_realized",
+      "time_model": "event",
+      "realization_schema": "evsp-dr-event-path-continuous-realization-v1",
+      "realization_mapping_sha256": "55548ec7888a77868a82594ef00cf87e4d4093df4c4c0f7a49cd8d518b0f2372",
+      "continuous_realized_charging_blocks_schema": "evsp-dr-continuous-realized-charging-blocks-v1",
+      "continuous_realized_charging_blocks_sha256": "4a6e78ffcbeae7a3e8f0a544420f6ea6c2a95b3b2a41e3ca730744e69fdefc2a",
+      "continuous_cost_pricing_certified": false
+    },
+    "terminal_energy_kwh": 2.868333,
+    "capacity_occupancy": [
+      [
+        "2190L",
+        720,
+        1
+      ],
+      [
+        "2190L",
+        721,
+        1
+      ]
+    ],
+    "continuous_terminal_energy_kwh": 8.11333100000001
+  },
+  {
+    "trips": [
+      0,
+      8,
+      17,
+      24,
+      27,
+      35,
+      44,
+      51
+    ],
+    "route_nodes": [
+      "PARX_0",
+      0,
+      8,
+      17,
+      24,
+      "2190L_0",
+      27,
+      35,
+      44,
+      51,
+      "PARX_0"
+    ],
+    "charging_stops": {
+      "stations": [
+        "2190L_0"
+      ],
+      "cst": [
+        787.3763070728064
+      ],
+      "cet": [
+        789.0
+      ],
+      "kwh": [
+        0.0
+      ]
+    },
+    "expanded_grid_charging_stops": {
+      "stations": [
+        "2190L_0"
+      ],
+      "cst": [
+        787.3763070728064
+      ],
+      "cet": [
+        789.0
+      ],
+      "kwh": [
+        2.5
+      ]
+    },
+    "cost": 100001.25,
+    "continuous_realization": {
+      "schema": "evsp-dr-event-path-continuous-realization-v1",
+      "trip_sequence_sha256": "3344400b929822e849ddf3f7b7a29317360c76f30858e2103aba4d1e334ee602",
+      "route_nodes_sha256": "3f5a84763e1573161363c1c5fdc3a7b2f68c79cf8b1a2b514e84c09ca906555a",
+      "recorded_charging_sha256": "0100536c6ad92628eeb1fa8b3f41c69d02b80a993b1c343d0aa4e97a6e52c9e6",
+      "realized_charging_sha256": "8413e61e3349619d908efe2650352d983f443e0a6c12c9cbf6730978964de98b",
+      "station_choice_preserved": true,
+      "charging_windows_preserved": true,
+      "trip_sequence_preserved": true,
+      "recorded_total_kwh": 2.5,
+      "realized_total_kwh": 0.0,
+      "continuous_terminal_soc_kwh": 8.306664000000007,
+      "expanded_grid_terminal_soc_kwh": 1.9633330000000004,
+      "discarded_grid_residual_kwh": 8.843331000000006,
+      "changed": true,
+      "charge_kw": 92.382,
+      "block_min": 5,
+      "pricing_cost_semantics": "expanded_grid_cost_unchanged",
+      "continuous_cost_pricing_certified": false,
+      "pricing_certificate_scope": "conservative_expanded_grid_model_only",
+      "time_model": "event",
+      "irregular_charging_windows_accepted": true,
+      "mapping_sha256": "528311c067abda94ae1f6b3778252f7dfdbe341f2af8da699ce416202d0154be"
+    },
+    "expanded_grid_cost": 100001.25,
+    "continuous_realized_cost": 100000.0,
+    "continuous_realized_charging_blocks": [
+      {
+        "stop_index": 0,
+        "block_index": 0,
+        "station": "2190L_0",
+        "start_min": 787.3763070728064,
+        "end_min": 789.0,
+        "realized_kwh": 0.0,
+        "expanded_grid_kwh": 2.499999999999967,
+        "tariff_hour": 13,
+        "tariff_key": "2190L:13",
+        "price_per_kwh": 0.5
+      }
+    ],
+    "continuous_realized_charging_blocks_json_bytes": 218,
+    "cost_semantics": "expanded_grid_cost",
+    "master_cost_semantics": "expanded_grid_cost",
+    "continuous_cost_pricing_certified": false,
+    "physical_realization": {
+      "status": "valid_event_time_realized",
+      "time_model": "event",
+      "realization_schema": "evsp-dr-event-path-continuous-realization-v1",
+      "realization_mapping_sha256": "528311c067abda94ae1f6b3778252f7dfdbe341f2af8da699ce416202d0154be",
+      "continuous_realized_charging_blocks_schema": "evsp-dr-continuous-realized-charging-blocks-v1",
+      "continuous_realized_charging_blocks_sha256": "12426325b6697f766a79fd6ca680fa4ef9d20c3d49e5269b9bb2c8cf30f86b7c",
+      "continuous_cost_pricing_certified": false
+    },
+    "terminal_energy_kwh": 1.9633330000000004,
+    "capacity_occupancy": [
+      [
+        "2190L",
+        787,
+        1
+      ],
+      [
+        "2190L",
+        788,
+        1
+      ]
+    ],
+    "continuous_terminal_energy_kwh": 8.306664000000007
+  },
+  {
+    "trips": [
+      4,
+      11,
+      20,
+      25,
+      28,
+      37
+    ],
+    "route_nodes": [
+      "PARX_0",
+      4,
+      11,
+      20,
+      25,
+      "2190L_0",
+      28,
+      37,
+      "PARX_0"
+    ],
+    "charging_stops": {
+      "stations": [
+        "2190L_0"
+      ],
+      "cst": [
+        807.3763070728064
+      ],
+      "cet": [
+        809.0
+      ],
+      "kwh": [
+        0.0
+      ]
+    },
+    "expanded_grid_charging_stops": {
+      "stations": [
+        "2190L_0"
+      ],
+      "cst": [
+        807.3763070728064
+      ],
+      "cet": [
+        809.0
+      ],
+      "kwh": [
+        2.5
+      ]
+    },
+    "cost": 100001.25,
+    "continuous_realization": {
+      "schema": "evsp-dr-event-path-continuous-realization-v1",
+      "trip_sequence_sha256": "9826a7f43afe7ebbc242088ae8e4d433925ef4a944dfb50d60fdbd09d4579bcd",
+      "route_nodes_sha256": "f41845981adb37f220fba066d1c5180bce83af4866998cb978887707c5b80485",
+      "recorded_charging_sha256": "62722cef2f20af664e6a4ce4f69acf1202b7ce8143bdacfec1bb1364fcd9c9c0",
+      "realized_charging_sha256": "bf69c1b91c090801950861aa2e9e8a84e3ca6a517d2a329f46951e87ad0c8440",
+      "station_choice_preserved": true,
+      "charging_windows_preserved": true,
+      "trip_sequence_preserved": true,
+      "recorded_total_kwh": 2.5,
+      "realized_total_kwh": 0.0,
+      "continuous_terminal_soc_kwh": 32.48999800000001,
+      "expanded_grid_terminal_soc_kwh": 26.963333,
+      "discarded_grid_residual_kwh": 8.026665000000008,
+      "changed": true,
+      "charge_kw": 92.382,
+      "block_min": 5,
+      "pricing_cost_semantics": "expanded_grid_cost_unchanged",
+      "continuous_cost_pricing_certified": false,
+      "pricing_certificate_scope": "conservative_expanded_grid_model_only",
+      "time_model": "event",
+      "irregular_charging_windows_accepted": true,
+      "mapping_sha256": "971be505635b2eeb4e5861ddff1ce16d467735f1518f3c989c2b362860aeae2d"
+    },
+    "expanded_grid_cost": 100001.25,
+    "continuous_realized_cost": 100000.0,
+    "continuous_realized_charging_blocks": [
+      {
+        "stop_index": 0,
+        "block_index": 0,
+        "station": "2190L_0",
+        "start_min": 807.3763070728064,
+        "end_min": 809.0,
+        "realized_kwh": 0.0,
+        "expanded_grid_kwh": 2.499999999999967,
+        "tariff_hour": 13,
+        "tariff_key": "2190L:13",
+        "price_per_kwh": 0.5
+      }
+    ],
+    "continuous_realized_charging_blocks_json_bytes": 218,
+    "cost_semantics": "expanded_grid_cost",
+    "master_cost_semantics": "expanded_grid_cost",
+    "continuous_cost_pricing_certified": false,
+    "physical_realization": {
+      "status": "valid_event_time_realized",
+      "time_model": "event",
+      "realization_schema": "evsp-dr-event-path-continuous-realization-v1",
+      "realization_mapping_sha256": "971be505635b2eeb4e5861ddff1ce16d467735f1518f3c989c2b362860aeae2d",
+      "continuous_realized_charging_blocks_schema": "evsp-dr-continuous-realized-charging-blocks-v1",
+      "continuous_realized_charging_blocks_sha256": "950a7115cc2563e910ca92ca8d1db21d360d37acea26c2e4090edf5348539225",
+      "continuous_cost_pricing_certified": false
+    },
+    "terminal_energy_kwh": 26.963333,
+    "capacity_occupancy": [
+      [
+        "2190L",
+        807,
+        1
+      ],
+      [
+        "2190L",
+        808,
+        1
+      ]
+    ],
+    "continuous_terminal_energy_kwh": 32.48999800000001
+  },
+  {
+    "trips": [
+      5,
+      12,
+      21,
+      31,
+      40,
+      47,
+      54
+    ],
+    "route_nodes": [
+      "PARX_0",
+      5,
+      12,
+      21,
+      "2190L_0",
+      31,
+      40,
+      47,
+      54,
+      "PARX_0"
+    ],
+    "charging_stops": {
+      "stations": [
+        "2190L_0"
+      ],
+      "cst": [
+        720.0
+      ],
+      "cet": [
+        721.6236929271936
+      ],
+      "kwh": [
+        0.0
+      ]
+    },
+    "expanded_grid_charging_stops": {
+      "stations": [
+        "2190L_0"
+      ],
+      "cst": [
+        720.0
+      ],
+      "cet": [
+        721.6236929271936
+      ],
+      "kwh": [
+        2.5
+      ]
+    },
+    "cost": 100001.25,
+    "continuous_realization": {
+      "schema": "evsp-dr-event-path-continuous-realization-v1",
+      "trip_sequence_sha256": "62e1865be252f0ee1a2a11baea042c7845a72b946a1837631f5abda0792f280d",
+      "route_nodes_sha256": "174811dc33cba036873235c2f546f1500a66874b117ddfd8434831a45b2fbeb5",
+      "recorded_charging_sha256": "0c81b37353ea7562af02f8eb74a62a51129ca3c20ec72372aa8c6b3c5b130b67",
+      "realized_charging_sha256": "b47b43541b18de116281ea4526965113b5e9f4a896e7071284dc9e50c5f4e359",
+      "station_choice_preserved": true,
+      "charging_windows_preserved": true,
+      "trip_sequence_preserved": true,
+      "recorded_total_kwh": 2.5,
+      "realized_total_kwh": 0.0,
+      "continuous_terminal_soc_kwh": 16.303331000000007,
+      "expanded_grid_terminal_soc_kwh": 7.868333,
+      "discarded_grid_residual_kwh": 10.934998000000007,
+      "changed": true,
+      "charge_kw": 92.382,
+      "block_min": 5,
+      "pricing_cost_semantics": "expanded_grid_cost_unchanged",
+      "continuous_cost_pricing_certified": false,
+      "pricing_certificate_scope": "conservative_expanded_grid_model_only",
+      "time_model": "event",
+      "irregular_charging_windows_accepted": true,
+      "mapping_sha256": "0fb5c7504a549cee35d9cdfba4949a8920e468f65e46239866918b2adf04195e"
+    },
+    "expanded_grid_cost": 100001.25,
+    "continuous_realized_cost": 100000.0,
+    "continuous_realized_charging_blocks": [
+      {
+        "stop_index": 0,
+        "block_index": 0,
+        "station": "2190L_0",
+        "start_min": 720.0,
+        "end_min": 721.6236929271936,
+        "realized_kwh": 0.0,
+        "expanded_grid_kwh": 2.499999999999967,
+        "tariff_hour": 12,
+        "tariff_key": "2190L:12",
+        "price_per_kwh": 0.5
+      }
+    ],
+    "continuous_realized_charging_blocks_json_bytes": 218,
+    "cost_semantics": "expanded_grid_cost",
+    "master_cost_semantics": "expanded_grid_cost",
+    "continuous_cost_pricing_certified": false,
+    "physical_realization": {
+      "status": "valid_event_time_realized",
+      "time_model": "event",
+      "realization_schema": "evsp-dr-event-path-continuous-realization-v1",
+      "realization_mapping_sha256": "0fb5c7504a549cee35d9cdfba4949a8920e468f65e46239866918b2adf04195e",
+      "continuous_realized_charging_blocks_schema": "evsp-dr-continuous-realized-charging-blocks-v1",
+      "continuous_realized_charging_blocks_sha256": "4a6e78ffcbeae7a3e8f0a544420f6ea6c2a95b3b2a41e3ca730744e69fdefc2a",
+      "continuous_cost_pricing_certified": false
+    },
+    "terminal_energy_kwh": 7.868333,
+    "capacity_occupancy": [
+      [
+        "2190L",
+        720,
+        1
+      ],
+      [
+        "2190L",
+        721,
+        1
+      ]
+    ],
+    "continuous_terminal_energy_kwh": 16.303331000000007
+  },
+  {
+    "trips": [
+      0,
+      7,
+      16,
+      24,
+      26,
+      29,
+      38,
+      49
+    ],
+    "route_nodes": [
+      "PARX_0",
+      0,
+      7,
+      16,
+      24,
+      "2190L_0",
+      26,
+      29,
+      38,
+      49,
+      "PARX_0"
+    ],
+    "charging_stops": {
+      "stations": [
+        "2190L_0"
+      ],
+      "cst": [
+        720.0
+      ],
+      "cet": [
+        721.6236929271936
+      ],
+      "kwh": [
+        0.0
+      ]
+    },
+    "expanded_grid_charging_stops": {
+      "stations": [
+        "2190L_0"
+      ],
+      "cst": [
+        720.0
+      ],
+      "cet": [
+        721.6236929271936
+      ],
+      "kwh": [
+        2.5
+      ]
+    },
+    "cost": 100001.25,
+    "continuous_realization": {
+      "schema": "evsp-dr-event-path-continuous-realization-v1",
+      "trip_sequence_sha256": "f6a1e9be15cdc4a08e4a7e22a95ccdea6b1a345fda9acc4765b61761571682c0",
+      "route_nodes_sha256": "aaaad17461d376e48dda460fdf52e24768cebd4f17493122a924be690b6e0b1b",
+      "recorded_charging_sha256": "0c81b37353ea7562af02f8eb74a62a51129ca3c20ec72372aa8c6b3c5b130b67",
+      "realized_charging_sha256": "b47b43541b18de116281ea4526965113b5e9f4a896e7071284dc9e50c5f4e359",
+      "station_choice_preserved": true,
+      "charging_windows_preserved": true,
+      "trip_sequence_preserved": true,
+      "recorded_total_kwh": 2.5,
+      "realized_total_kwh": 0.0,
+      "continuous_terminal_soc_kwh": 12.086664000000008,
+      "expanded_grid_terminal_soc_kwh": 4.463333,
+      "discarded_grid_residual_kwh": 10.123331000000007,
+      "changed": true,
+      "charge_kw": 92.382,
+      "block_min": 5,
+      "pricing_cost_semantics": "expanded_grid_cost_unchanged",
+      "continuous_cost_pricing_certified": false,
+      "pricing_certificate_scope": "conservative_expanded_grid_model_only",
+      "time_model": "event",
+      "irregular_charging_windows_accepted": true,
+      "mapping_sha256": "c7e78ae7c129cc976b4eec8aabf23347334192cf070db6ef26b3a8d5e4e318b9"
+    },
+    "expanded_grid_cost": 100001.25,
+    "continuous_realized_cost": 100000.0,
+    "continuous_realized_charging_blocks": [
+      {
+        "stop_index": 0,
+        "block_index": 0,
+        "station": "2190L_0",
+        "start_min": 720.0,
+        "end_min": 721.6236929271936,
+        "realized_kwh": 0.0,
+        "expanded_grid_kwh": 2.499999999999967,
+        "tariff_hour": 12,
+        "tariff_key": "2190L:12",
+        "price_per_kwh": 0.5
+      }
+    ],
+    "continuous_realized_charging_blocks_json_bytes": 218,
+    "cost_semantics": "expanded_grid_cost",
+    "master_cost_semantics": "expanded_grid_cost",
+    "continuous_cost_pricing_certified": false,
+    "physical_realization": {
+      "status": "valid_event_time_realized",
+      "time_model": "event",
+      "realization_schema": "evsp-dr-event-path-continuous-realization-v1",
+      "realization_mapping_sha256": "c7e78ae7c129cc976b4eec8aabf23347334192cf070db6ef26b3a8d5e4e318b9",
+      "continuous_realized_charging_blocks_schema": "evsp-dr-continuous-realized-charging-blocks-v1",
+      "continuous_realized_charging_blocks_sha256": "4a6e78ffcbeae7a3e8f0a544420f6ea6c2a95b3b2a41e3ca730744e69fdefc2a",
+      "continuous_cost_pricing_certified": false
+    },
+    "terminal_energy_kwh": 4.463333,
+    "capacity_occupancy": [
+      [
+        "2190L",
+        720,
+        1
+      ],
+      [
+        "2190L",
+        721,
+        1
+      ]
+    ],
+    "continuous_terminal_energy_kwh": 12.086664000000008
+  },
+  {
+    "trips": [
+      1,
+      10,
+      19,
+      24,
+      34,
+      43,
+      52
+    ],
+    "route_nodes": [
+      "PARX_0",
+      1,
+      10,
+      19,
+      24,
+      "2190L_0",
+      34,
+      43,
+      52,
+      "PARX_0"
+    ],
+    "charging_stops": {
+      "stations": [
+        "2190L_0"
+      ],
+      "cst": [
+        845.3763070728064
+      ],
+      "cet": [
+        847.0
+      ],
+      "kwh": [
+        0.0
+      ]
+    },
+    "expanded_grid_charging_stops": {
+      "stations": [
+        "2190L_0"
+      ],
+      "cst": [
+        845.3763070728064
+      ],
+      "cet": [
+        847.0
+      ],
+      "kwh": [
+        2.5
+      ]
+    },
+    "cost": 100001.25,
+    "continuous_realization": {
+      "schema": "evsp-dr-event-path-continuous-realization-v1",
+      "trip_sequence_sha256": "97f36c2b11064bfc202fbbdb9a923f0918df2a300f39ab5b7a1568273ba89369",
+      "route_nodes_sha256": "fb65ee9d641dfd869471df50cf8151535e9bd1a4ccaa35f12ac84ceb458fd9b2",
+      "recorded_charging_sha256": "dbc711c6574866c9fc9b94ebfe257d6346510d8387f24ba241f5246a2a9a7b96",
+      "realized_charging_sha256": "f429067699468fa5687bcc9e90d0b97689acf2553d65638dfc2a2258a2af9931",
+      "station_choice_preserved": true,
+      "charging_windows_preserved": true,
+      "trip_sequence_preserved": true,
+      "recorded_total_kwh": 2.5,
+      "realized_total_kwh": 0.0,
+      "continuous_terminal_soc_kwh": 16.303331000000007,
+      "expanded_grid_terminal_soc_kwh": 7.868333,
+      "discarded_grid_residual_kwh": 10.934998000000007,
+      "changed": true,
+      "charge_kw": 92.382,
+      "block_min": 5,
+      "pricing_cost_semantics": "expanded_grid_cost_unchanged",
+      "continuous_cost_pricing_certified": false,
+      "pricing_certificate_scope": "conservative_expanded_grid_model_only",
+      "time_model": "event",
+      "irregular_charging_windows_accepted": true,
+      "mapping_sha256": "a722b6b7ce099a7528e6466af21c05a2438798780c74de78e379a7e7dc919cc3"
+    },
+    "expanded_grid_cost": 100001.25,
+    "continuous_realized_cost": 100000.0,
+    "continuous_realized_charging_blocks": [
+      {
+        "stop_index": 0,
+        "block_index": 0,
+        "station": "2190L_0",
+        "start_min": 845.3763070728064,
+        "end_min": 847.0,
+        "realized_kwh": 0.0,
+        "expanded_grid_kwh": 2.499999999999967,
+        "tariff_hour": 14,
+        "tariff_key": "2190L:14",
+        "price_per_kwh": 0.5
+      }
+    ],
+    "continuous_realized_charging_blocks_json_bytes": 218,
+    "cost_semantics": "expanded_grid_cost",
+    "master_cost_semantics": "expanded_grid_cost",
+    "continuous_cost_pricing_certified": false,
+    "physical_realization": {
+      "status": "valid_event_time_realized",
+      "time_model": "event",
+      "realization_schema": "evsp-dr-event-path-continuous-realization-v1",
+      "realization_mapping_sha256": "a722b6b7ce099a7528e6466af21c05a2438798780c74de78e379a7e7dc919cc3",
+      "continuous_realized_charging_blocks_schema": "evsp-dr-continuous-realized-charging-blocks-v1",
+      "continuous_realized_charging_blocks_sha256": "fbcda5110753c9603e4e1d9b1251a31cd50087176500bbce3d1e6e95b9c48aaf",
+      "continuous_cost_pricing_certified": false
+    },
+    "terminal_energy_kwh": 7.868333,
+    "capacity_occupancy": [
+      [
+        "2190L",
+        845,
+        1
+      ],
+      [
+        "2190L",
+        846,
+        1
+      ]
+    ],
+    "continuous_terminal_energy_kwh": 16.303331000000007
+  },
+  {
+    "trips": [
+      6,
+      15,
+      24,
+      26,
+      32,
+      41,
+      48,
+      53
+    ],
+    "route_nodes": [
+      "PARX_0",
+      6,
+      15,
+      24,
+      "2190L_0",
+      26,
+      32,
+      41,
+      48,
+      53,
+      "PARX_0"
+    ],
+    "charging_stops": {
+      "stations": [
+        "2190L_0"
+      ],
+      "cst": [
+        720.0
+      ],
+      "cet": [
+        721.6236929271936
+      ],
+      "kwh": [
+        0.0
+      ]
+    },
+    "expanded_grid_charging_stops": {
+      "stations": [
+        "2190L_0"
+      ],
+      "cst": [
+        720.0
+      ],
+      "cet": [
+        721.6236929271936
+      ],
+      "kwh": [
+        2.5
+      ]
+    },
+    "cost": 100001.25,
+    "continuous_realization": {
+      "schema": "evsp-dr-event-path-continuous-realization-v1",
+      "trip_sequence_sha256": "0068c9c09e101b206df7ac0554a42b857f10182f7bd43c69f7455fb1a31a2aeb",
+      "route_nodes_sha256": "30243c98772848354fe7cf927b6c746a551c3ccddd69e73c7000b3a704717b89",
+      "recorded_charging_sha256": "0c81b37353ea7562af02f8eb74a62a51129ca3c20ec72372aa8c6b3c5b130b67",
+      "realized_charging_sha256": "b47b43541b18de116281ea4526965113b5e9f4a896e7071284dc9e50c5f4e359",
+      "station_choice_preserved": true,
+      "charging_windows_preserved": true,
+      "trip_sequence_preserved": true,
+      "recorded_total_kwh": 2.5,
+      "realized_total_kwh": 0.0,
+      "continuous_terminal_soc_kwh": 12.086664000000008,
+      "expanded_grid_terminal_soc_kwh": 4.463333,
+      "discarded_grid_residual_kwh": 10.123331000000007,
+      "changed": true,
+      "charge_kw": 92.382,
+      "block_min": 5,
+      "pricing_cost_semantics": "expanded_grid_cost_unchanged",
+      "continuous_cost_pricing_certified": false,
+      "pricing_certificate_scope": "conservative_expanded_grid_model_only",
+      "time_model": "event",
+      "irregular_charging_windows_accepted": true,
+      "mapping_sha256": "12f3595e214da4644f5073bfc99e159c012bd784d4e25c02c51a02aef87dbf32"
+    },
+    "expanded_grid_cost": 100001.25,
+    "continuous_realized_cost": 100000.0,
+    "continuous_realized_charging_blocks": [
+      {
+        "stop_index": 0,
+        "block_index": 0,
+        "station": "2190L_0",
+        "start_min": 720.0,
+        "end_min": 721.6236929271936,
+        "realized_kwh": 0.0,
+        "expanded_grid_kwh": 2.499999999999967,
+        "tariff_hour": 12,
+        "tariff_key": "2190L:12",
+        "price_per_kwh": 0.5
+      }
+    ],
+    "continuous_realized_charging_blocks_json_bytes": 218,
+    "cost_semantics": "expanded_grid_cost",
+    "master_cost_semantics": "expanded_grid_cost",
+    "continuous_cost_pricing_certified": false,
+    "physical_realization": {
+      "status": "valid_event_time_realized",
+      "time_model": "event",
+      "realization_schema": "evsp-dr-event-path-continuous-realization-v1",
+      "realization_mapping_sha256": "12f3595e214da4644f5073bfc99e159c012bd784d4e25c02c51a02aef87dbf32",
+      "continuous_realized_charging_blocks_schema": "evsp-dr-continuous-realized-charging-blocks-v1",
+      "continuous_realized_charging_blocks_sha256": "4a6e78ffcbeae7a3e8f0a544420f6ea6c2a95b3b2a41e3ca730744e69fdefc2a",
+      "continuous_cost_pricing_certified": false
+    },
+    "terminal_energy_kwh": 4.463333,
+    "capacity_occupancy": [
+      [
+        "2190L",
+        720,
+        1
+      ],
+      [
+        "2190L",
+        721,
+        1
+      ]
+    ],
+    "continuous_terminal_energy_kwh": 12.086664000000008
+  },
+  {
+    "trips": [
+      2,
+      9,
+      18,
+      25,
+      27,
+      36,
+      45,
+      52
+    ],
+    "route_nodes": [
+      "PARX_0",
+      2,
+      9,
+      18,
+      25,
+      "2190L_0",
+      27,
+      36,
+      45,
+      52,
+      "PARX_0"
+    ],
+    "charging_stops": {
+      "stations": [
+        "2190L_0"
+      ],
+      "cst": [
+        787.3763070728064
+      ],
+      "cet": [
+        789.0
+      ],
+      "kwh": [
+        0.0
+      ]
+    },
+    "expanded_grid_charging_stops": {
+      "stations": [
+        "2190L_0"
+      ],
+      "cst": [
+        787.3763070728064
+      ],
+      "cet": [
+        789.0
+      ],
+      "kwh": [
+        2.5
+      ]
+    },
+    "cost": 100001.25,
+    "continuous_realization": {
+      "schema": "evsp-dr-event-path-continuous-realization-v1",
+      "trip_sequence_sha256": "cca2ad4610771707f2859978a245a89b8ed2f05d0050e69c3ea767743dcd580d",
+      "route_nodes_sha256": "48b4d37bb7a374b4f00c71394207437d2816b776c6e5790ea15547bf8d98a171",
+      "recorded_charging_sha256": "0100536c6ad92628eeb1fa8b3f41c69d02b80a993b1c343d0aa4e97a6e52c9e6",
+      "realized_charging_sha256": "8413e61e3349619d908efe2650352d983f443e0a6c12c9cbf6730978964de98b",
+      "station_choice_preserved": true,
+      "charging_windows_preserved": true,
+      "trip_sequence_preserved": true,
+      "recorded_total_kwh": 2.5,
+      "realized_total_kwh": 0.0,
+      "continuous_terminal_soc_kwh": 12.086664000000006,
+      "expanded_grid_terminal_soc_kwh": 2.868333,
+      "discarded_grid_residual_kwh": 11.718331000000006,
+      "changed": true,
+      "charge_kw": 92.382,
+      "block_min": 5,
+      "pricing_cost_semantics": "expanded_grid_cost_unchanged",
+      "continuous_cost_pricing_certified": false,
+      "pricing_certificate_scope": "conservative_expanded_grid_model_only",
+      "time_model": "event",
+      "irregular_charging_windows_accepted": true,
+      "mapping_sha256": "66b7023c663fb579f2aa0cae2766de2f181b630e79cd84f026972222985902f3"
+    },
+    "expanded_grid_cost": 100001.25,
+    "continuous_realized_cost": 100000.0,
+    "continuous_realized_charging_blocks": [
+      {
+        "stop_index": 0,
+        "block_index": 0,
+        "station": "2190L_0",
+        "start_min": 787.3763070728064,
+        "end_min": 789.0,
+        "realized_kwh": 0.0,
+        "expanded_grid_kwh": 2.499999999999967,
+        "tariff_hour": 13,
+        "tariff_key": "2190L:13",
+        "price_per_kwh": 0.5
+      }
+    ],
+    "continuous_realized_charging_blocks_json_bytes": 218,
+    "cost_semantics": "expanded_grid_cost",
+    "master_cost_semantics": "expanded_grid_cost",
+    "continuous_cost_pricing_certified": false,
+    "physical_realization": {
+      "status": "valid_event_time_realized",
+      "time_model": "event",
+      "realization_schema": "evsp-dr-event-path-continuous-realization-v1",
+      "realization_mapping_sha256": "66b7023c663fb579f2aa0cae2766de2f181b630e79cd84f026972222985902f3",
+      "continuous_realized_charging_blocks_schema": "evsp-dr-continuous-realized-charging-blocks-v1",
+      "continuous_realized_charging_blocks_sha256": "12426325b6697f766a79fd6ca680fa4ef9d20c3d49e5269b9bb2c8cf30f86b7c",
+      "continuous_cost_pricing_certified": false
+    },
+    "terminal_energy_kwh": 2.868333,
+    "capacity_occupancy": [
+      [
+        "2190L",
+        787,
+        1
+      ],
+      [
+        "2190L",
+        788,
+        1
+      ]
+    ],
+    "continuous_terminal_energy_kwh": 12.086664000000006
+  }
+]

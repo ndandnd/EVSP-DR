@@ -15,7 +15,7 @@ driver flag `--max-trip2trip-min` in `src/run_capacity_terminal_cg.py`.
   `trips.csv`, `Ref_dict.csv`, `par_ref_dhd.csv`, `prices_gerad_flat.csv`, `plugs.json`,
   `manifest.json`. `build_problem` and `run_capacity_terminal_cg.py` read the output unchanged.
 * **Local validation** (`gerad_mdevsp.py validate`): network build + two `capacity_terminal_batch`
-  calls; and two complete local CG + dive + MIP runs (Sec. 8).
+  calls; and three complete local CG + dive + MIP runs (Sec. 8).
 * **GERAD replay audit** (`gerad_mdevsp.py audit`): replays our selected routes under GERAD's own rules
   (concave charging, 15-minute charger periods, beta, GERAD cost). Diagnostic only.
 * **Pilot list** for the cluster (Sec. 9).
@@ -130,33 +130,41 @@ Committed conversions (`data/external/gerad_mdevsp/converted/`):
 
 ## 8. Local validation (MacBook, Gurobi 12, 1 thread)
 
-`python3 src/gerad_mdevsp.py validate <converted>` (SOC step 2.5, block 5, 41 SOC levels, beta 45):
+`python3 src/gerad_mdevsp.py validate <converted>` (SOC step 2.5, block 5, 41 SOC levels, beta 45,
+start fee 0 as in the driver; one process per instance, wall time and peak RSS from `/usr/bin/time -l`).
+Rows are generated from the committed `validation.json` files:
 
-| instance | trips | packed arcs | build s | price (no duals) s | price (100 plug duals) s | RSS |
-|---|---|---|---|---|---|---|
-| D_Network9a_10_150_L814 | 55 | 732,408 | 18 | 0.04 | 2.2 | 0.49 GB |
-| A_Network9a_22_100_L814 | 62 | 993,571 | 41 | 0.05 | 2.4 | 0.50 GB |
-| B_Network9b_22_1_L814 | 55 | 861,758 | 56 | 0.04 | 2.9 | 0.49 GB |
-| C_Network9c_22_101_L814_n601b | 60 | 1,091,946 | 68 | 0.08 | 1.8 | 0.57 GB |
-| E_Network6a_16_10_L26-38_n551 | 55 | 1,213,376 | 62 | 0.42 | 1.9 | 0.39 GB |
-| D_Network9a_10_120_L814 | 75 | VALIDATION_D120_L814 |
-| D_Network9a_10_120_L412 | 208 | VALIDATION_D120_L412 |
+| instance | trips | packed arcs | capacity alternatives | build s | price, no duals s | price, 100 plug duals s | wall s | peak RSS GB |
+|---|---|---|---|---|---|---|---|---|
+| D_Network9a_10_150_L814 | 55 | 732,408 | 722,840 | 8 | 0.03 | 0.79 | 11 | 0.80 |
+| A_Network9a_22_100_L814 | 62 | 993,571 | 982,605 | 11 | 0.05 | 0.78 | 13 | 0.81 |
+| B_Network9b_22_1_L814 | 55 | 861,758 | 1,556,691 | 37 | 0.07 | 2.21 | 41 | 0.58 |
+| C_Network9c_22_101_L814_n601b | 60 | 1,091,946 | 1,978,594 | 45 | 0.04 | 0.96 | 48 | 0.66 |
+| E_Network6a_16_10_L26-38_n551 | 55 | 1,213,376 | 2,037,676 | 25 | 0.04 | 0.55 | 27 | 0.66 |
+| D_Network9a_10_120_L814 | 75 | 1,464,615 | 1,448,543 | 21 | 0.05 | 1.76 | 24 | 0.73 |
+| D_Network9a_10_120_L412 | 208 | 15,638,561 | 15,577,904 | 1522 | 1.69 | 5.86 | 1531 | 2.64 |
 
-(Build times include the capacity alternative tables; the first two rows were re-run after a
-manifest-only regeneration, so the committed `validation.json` files are authoritative.)
+The 208-trip L412 subset has 15.6 M packed arcs (1.8x route-21 k5's 8.7 M), builds in 25 min on one
+local core with 2.6 GB peak RSS, and prices in 1.7 s without and 5.9 s with 100 active plug-dual minutes
+(451,555 window keys re-costed, 9.3 M arcs touched) -- the same regime as k5, so it is the right
+stress instance for the integer side. Build time grows ~190x from 55 to 208 trips.
 
-Two full local runs of the driver (`local_pilots/`, `--cg-seconds 1200 --dive-seconds 600 --mip-seconds 300`,
+Three full local runs of the driver (`local_pilots/`, `--cg-seconds 1200 --dive-seconds 600 --mip-seconds 300`,
 flat price, beta 45, fleet cap 60):
 
 | run | CG | LP bound | dive | MIP | plug rows | GERAD audit |
 |---|---|---|---|---|---|---|
 | D_Network9a_10_150_L814 (4 plugs) | certified in 12.5 s, 895 columns | 900,029.23 | integral in 4 steps, 9 buses | 9 buses, charging 29.23 = LP (gap 0) | 2 generated, 72 in MIP | 0 curve / 0 period-realisability / 0 SOC / 0 beta violations; no period-plug excess; GERAD-cost est. 19,950 |
 | ..._plugs1_STRESS (1 plug) | certified in 31.8 s, 1,135 columns | 900,029.23 | integral, 9 buses | 9 buses, gap 0 | 21 generated, 144 in MIP | as left, **but one 15-min period (2190L:56) is touched by 2 buses** -- feasible at minute resolution, infeasible under GERAD's period rule |
+| D_Network9a_10_150_L814, TOU tariff `hourly_prices_transdev_sek.csv` | certified in 6.1 s, 655 columns | 900,011.25 | integral in 5 steps, 9 buses | 9 buses, charging 11.25 = LP (gap 0) | 2 generated | 0 violations of any kind; GERAD-cost est. 19,702 |
 
 Observations: (i) on L814 subsets energy is not the binding resource -- every route has exactly one
 charging stop, and the stops exist because in subset D a wait longer than beta = 45 min is only possible
-through a station (GERAD has the same rule); the realised energy is ~0.4 kWh in total, the grid cost is
-nine 2.5 kWh steps. (ii) Plugs do not bind even with one plug, so these subsets do not reproduce the
+through a station (GERAD has the same rule). Verified from the audits: every one of the 27 stops in the
+three runs sits in a station dwell of 340-477 min (the midday gap of line 814/815), each window is one
+2.5 kWh grid step (1.62 min at 92.4 kW), and the realised energy is 0-0.44 kWh per stop. Under GERAD's
+rules such a visit would hold a charger for at least one whole 15-min period; our 1-minute rows charge
+it for 2 minutes -- the audit's period count is the place to see this. (ii) Plugs do not bind even with one plug, so these subsets do not reproduce the
 integer weakness seen on k5; the 208-trip L412 subset and the scaled-plug variant are the candidates
 for that (cluster). (iii) The audit already exposes the one structural difference that matters for
 capacity: minute-level plug rows allow two buses inside one 15-minute GERAD period.
@@ -194,7 +202,7 @@ for N in A_Network9a_22_100_L814 B_Network9b_22_1_L814 C_Network9c_22_101_L814_n
 done
 ```
 
-Memory: <= 0.6 GB for the 55-75-trip subsets; see the L412 row of Sec. 8 for the 208-trip subset.
+Memory / build time: see Sec. 8 (local, single thread); request at least 2x the local peak RSS.
 More instances: `./data/external/gerad_mdevsp/fetch_gerad_mdevsp.sh` then e.g.
 `python3 src/gerad_mdevsp.py convert data/external/gerad_mdevsp/full/dataArticleJuliette/D/Test/<inst> <out> --lines 814,815`
 (all 75 D Test instances x line pair 814/815 is a natural 75-instance sweep).

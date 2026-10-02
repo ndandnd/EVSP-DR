@@ -1,0 +1,57 @@
+[
+  {
+    "fixed": 1,
+    "newly_fixed": [
+      0.5
+    ],
+    "blocked_minutes": 0,
+    "node_stop": "pricing_certified",
+    "rmp_objective": 900011.25,
+    "columns": 985,
+    "elapsed_s": 10.706655082758516
+  },
+  {
+    "fixed": 2,
+    "newly_fixed": [
+      0.5000000000000001
+    ],
+    "blocked_minutes": 0,
+    "node_stop": "pricing_certified",
+    "rmp_objective": 900011.25,
+    "columns": 985,
+    "elapsed_s": 10.769315166864544
+  },
+  {
+    "fixed": 3,
+    "newly_fixed": [
+      0.5
+    ],
+    "blocked_minutes": 0,
+    "node_stop": "pricing_certified",
+    "rmp_objective": 900011.25,
+    "columns": 1285,
+    "elapsed_s": 11.795053374953568
+  },
+  {
+    "fixed": 4,
+    "newly_fixed": [
+      0.5
+    ],
+    "blocked_minutes": 0,
+    "node_stop": "pricing_certified",
+    "rmp_objective": 900011.25,
+    "columns": 1615,
+    "elapsed_s": 14.986144875176251
+  },
+  {
+    "fixed": 5,
+    "newly_fixed": [
+      0.5
+    ],
+    "blocked_minutes": 0,
+    "node_stop": "pricing_certified",
+    "rmp_objective": 900011.25,
+    "columns": 1885,
+    "elapsed_s": 20.2551192920655
+  }
+]
