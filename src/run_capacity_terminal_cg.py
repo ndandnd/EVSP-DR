@@ -45,7 +45,11 @@ DEFAULT_PLUGS = {'2190L': 1, '4808': 1, '7880C': 1, 'JON_A': 1, '3127L': 2, 'PAR
 def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, seeds=(),
         max_iters=100000, rc_eps=1e-6, viol_tol=1e-6, smoothing=0.0, dive_seconds=0.0, dive_theta=0.7,
         partial_pricing=None, directional=False, dive_mode='simple', dive_options=None,
-        integer_pricing_seconds=0.0, integer_pricing_options=None):
+        integer_pricing_seconds=0.0, integer_pricing_options=None, partition=False):
+    # partition: trip rows '= 1' (every trip served exactly once, as in GERAD's MDEVSP) instead of
+    # covering '>= 1'. Trip duals are then free in sign; the DAG pricing handles any sign.
+    if partition and integer_pricing_seconds > 0:
+        raise ValueError('integer pricing (IPColGen adaptation) assumes covering rows; not with partition')
     # smoothing: 0 = off, alpha in (0, 1) = fixed Wentges, 'auto' = Pessoa et al. self-adjusting (stabilization.py)
     # partial_pricing: None = add every negative column of the batch, N = stop after N new columns
     if directional and smoothing != 'auto':
@@ -59,7 +63,8 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
     m.Params.Threads = 1
     m.Params.Method = 1
     m.Params.LogFile = str(out / 'cg.gurobi.log')
-    rows = {t: m.addConstr(gp.LinExpr() >= 1, name=f'trip_{t}') for t in net.problem.trips}
+    rows = {t: (m.addConstr(gp.LinExpr() == 1, name=f'trip_{t}') if partition
+                else m.addConstr(gp.LinExpr() >= 1, name=f'trip_{t}')) for t in net.problem.trips}
     energy_row = m.addConstr(gp.LinExpr() >= target, name='aggregate_return_energy_kwh')
     fleet_row = m.addConstr(gp.LinExpr() <= fleet_cap, name='fleet_cap')
     artificial = [m.addVar(obj=1, column=gp.Column([1], [row])) for row in rows.values()]
@@ -252,6 +257,7 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
                                'MIP_finite_pool_only',
                    lp_seconds=lp_s, pricing_seconds=pricing_s,
                    columns_sha256=sha(out / 'columns.jsonl') if records else None)
+    summary['master_trip_rows'] = 'partition (= 1)' if partition else 'cover (>= 1)'
     if certified:
         summary['weighted_full_graph_capacity_lp_lower_bound'] = (
             last['rmp_objective'] + fleet_cap * min(0.0, last['min_reduced_cost']))
@@ -262,7 +268,8 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
         # primal dive after the certified LP (heuristic; never affects the certificate above)
         ctx = DiveContext(m=m, variables=variables, records=records, artificial=artificial, plugs=plugs,
                           fleet_row=fleet_row, fleet_cap=fleet_cap, trip_rows=rows, target=target,
-                          cg_loop=cg_loop, history=history, out=out, started=started, save=save)
+                          cg_loop=cg_loop, history=history, out=out, started=started, save=save,
+                          partition=partition)
         dive_start = run_dive(ctx, summary, mode=dive_mode, seconds=dive_seconds, theta=dive_theta,
                               options=dive_options)
     if integer_pricing_seconds > 0 and phase == 'combined-cost':
@@ -389,6 +396,8 @@ def main():
     p.add_argument('--integer-pricing-rep-seconds', type=float, default=10.0, help='time cap per [REP] MIP')
     p.add_argument('--integer-pricing-rep-columns', choices=['pool', 'repair'], default='pool',
                    help='[REP] over Theorem-1-admissible pool columns (default) or repair columns only (paper)')
+    p.add_argument('--partition', action='store_true',
+                   help="trip rows '= 1' (exactly-once service, GERAD MDEVSP rule) instead of covering '>= 1'")
     p.add_argument('--charge-kw', type=float, default=350.0)
     p.add_argument('--battery-kwh', type=float, default=240.0)
     p.add_argument('--start-fee', type=float, default=0.0, help='per-charge start fee (chains used 5)')
@@ -434,7 +443,8 @@ def main():
                  integer_pricing_seconds=args.integer_pricing_seconds,
                  integer_pricing_options=dict(gamma=args.integer_pricing_gamma, beta0=args.integer_pricing_beta0,
                                               rep_seconds=args.integer_pricing_rep_seconds,
-                                              rep_columns=args.integer_pricing_rep_columns))
+                                              rep_columns=args.integer_pricing_rep_columns),
+                 partition=args.partition)
     if partial is not None or args.directional_smoothing:
         result['stabilization_settings'] = dict(partial_pricing=partial, directional=args.directional_smoothing)
     result.update(graph_seconds=graph_seconds, plugs=plugs, smoothing=args.smoothing, seed_routes=args.seed_routes,
@@ -446,7 +456,7 @@ def main():
     result['physics'] = dict(battery_kwh=args.battery_kwh, initial_kwh=args.battery_kwh, charge_kw=args.charge_kw,
                              reserve_kwh=0, soc_step=2.5, time_step=5, shared_capacity=True,
                              plug_rows='1-minute conservative, lazy', charge_start_fee=args.start_fee,
-                             coverage='cover')
+                             coverage='partition' if args.partition else 'cover')
     result['dive_settings'] = dict(seconds=args.dive_seconds, theta=args.dive_theta)
     if args.dive_mode != 'simple':
         result['dive_settings'].update(mode=args.dive_mode, **dive_options)

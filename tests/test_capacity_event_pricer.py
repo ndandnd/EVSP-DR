@@ -386,3 +386,35 @@ def brute_rc_with_plugs(cap_duals, alpha, price_map, step=0.25):
                     [a['next_trip'] for a in actions if a.get('next_trip') is not None]
             best = min(best, total - sum(alpha[t] for t in trips))
     return best
+
+
+class CapacityPartitionTests(unittest.TestCase):
+    def test_partition_cg_matches_enumerated_partition_lp_and_serves_each_trip_once(self):
+        import json as _json
+        import tempfile
+        import numpy as np
+        from scipy.optimize import linprog
+        from run_capacity_terminal_cg import run
+        cols = enumerate_capacity_columns()
+        keys = sorted({k for c in cols for k in record_occupancy(c)})
+        occs = [record_occupancy(c) for c in cols]
+        trips = (0, 1, 2, 3)
+        A_eq = [[int(t in c['trips']) for c in cols] for t in trips]
+        A_ub = [[1] * len(cols)] + [[o.get(k, 0) for o in occs] for k in keys if PLUGS.get(k[0]) is not None]
+        b_ub = [2] + [PLUGS[k[0]] for k in keys if PLUGS.get(k[0]) is not None]
+        full = linprog([c['cost'] for c in cols], A_ub=np.array(A_ub), b_ub=b_ub, A_eq=np.array(A_eq),
+                       b_eq=[1] * len(trips), bounds=(0, None), method='highs')
+        self.assertTrue(full.success)
+        net = CapacityTerminalNetwork(contested_problem(), flat_prices(), plugs=PLUGS, **KW)
+        with tempfile.TemporaryDirectory() as tmp:
+            res = run(net, Path(tmp) / 'run', target=0.0, fleet_cap=2, cg_seconds=120, mip_seconds=20,
+                      dive_seconds=60, partition=True)
+            sel = _json.loads((Path(tmp) / 'run' / 'selected_routes.json').read_text())
+        self.assertTrue(res['cg_pricing_certified'], res['cg_stop'])
+        self.assertEqual(res['master_trip_rows'], 'partition (= 1)')
+        self.assertAlmostEqual(res['last_iteration']['rmp_objective'], full.fun, places=5)
+        visits = sorted(t for r in sel for t in r['trips'])
+        self.assertEqual(visits, [0, 1, 2, 3])  # exactly once
+        self.assertEqual(res['selected_plug_violations'], {})
+        if res.get('dive', {}).get('state') == 'integral':
+            self.assertNotIn('problems', res['dive'].get('audit', {}) or {})

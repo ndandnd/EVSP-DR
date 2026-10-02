@@ -53,15 +53,35 @@ DEFAULT_OPTIONS = dict(max_discrepancy=2, max_depth=0, candidates=3, strong_cg_s
                        ricard_threshold=0.99, ricard_max_fix=3)
 
 
+TRIP_KEY = '__trip__'  # pseudo-resource: in partition (exactly-once) mode every trip has capacity 1
+
+
 class DiveContext:
     """Handles on the driver's master state (the objects are shared, not copied)."""
 
     def __init__(self, *, m, variables, records, artificial, plugs, fleet_row, fleet_cap, trip_rows, target,
-                 cg_loop, history, out, started, save):
+                 cg_loop, history, out, started, save, partition=False):
         self.m, self.variables, self.records, self.artificial = m, variables, records, artificial
         self.plugs, self.fleet_row, self.fleet_cap, self.trip_rows = plugs, fleet_row, fleet_cap, trip_rows
         self.target, self.cg_loop, self.history = target, cg_loop, history
         self.out, self.started, self.save = out, started, save
+        # Fixing must keep the fixed set feasible: plug minutes always, and in partition mode also
+        # trip disjointness (two fixed columns sharing a trip would violate an '= 1' row).
+        self.partition = bool(partition)
+        self.limits = dict(plugs)
+        if self.partition:
+            self.limits[TRIP_KEY] = 1
+
+    def occ(self, i):
+        """Resource use of column i checked by the dive: plug minutes (+ trips in partition mode)."""
+        occ = self.records[i]['capacity_occupancy']
+        if self.partition:
+            occ = list(occ) + [[TRIP_KEY, t, 1] for t in self.records[i]['trips']]
+        return occ
+
+    def blocked_from(self, load, surcharge):
+        """Plug minutes saturated by the fixed columns (pricing surcharge map; trips never included)."""
+        return {k: surcharge for k, v in load.items() if k[0] != TRIP_KEY and v >= self.plugs[k[0]]}
 
 
 def run_dive(ctx, summary, *, mode='simple', seconds, theta=0.7, options=None):
@@ -82,7 +102,7 @@ def simple_dive(ctx, summary, *, seconds, theta):
     """The 40c531a1 dive, verbatim (only free names rebound to ctx attributes)."""
     import gurobipy as gp
     m, variables, records, artificial = ctx.m, ctx.variables, ctx.records, ctx.artificial
-    plugs, fleet_cap, cg_loop, out, started, save = (ctx.plugs, ctx.fleet_cap, ctx.cg_loop, ctx.out,
+    plugs, fleet_cap, cg_loop, out, started, save = (ctx.limits, ctx.fleet_cap, ctx.cg_loop, ctx.out,
                                                      ctx.started, ctx.save)
     dive_seconds, dive_theta = seconds, theta
     dive_start = None
@@ -104,7 +124,7 @@ def simple_dive(ctx, summary, *, seconds, theta):
             break
         load = defaultdict(int)
         for i in fixed:
-            for st, mm, c in records[i]['capacity_occupancy']:
+            for st, mm, c in ctx.occ(i):
                 load[(st, mm)] += c
         chosen = []
         for x, i in frac:
@@ -112,7 +132,7 @@ def simple_dive(ctx, summary, *, seconds, theta):
                 break
             if len(fixed) + len(chosen) + 1 > fleet_cap:
                 break
-            occ = records[i]['capacity_occupancy']
+            occ = ctx.occ(i)
             if any(load[(st, mm)] + c > plugs[st] for st, mm, c in occ):
                 continue
             chosen.append(i)
@@ -124,7 +144,7 @@ def simple_dive(ctx, summary, *, seconds, theta):
         for i in chosen:
             variables[i].LB = 1.0
             fixed.add(i)
-        blocked = {k: 1e7 for k, v in load.items() if v >= plugs[k[0]]}
+        blocked = ctx.blocked_from(load, 1e7)
         node_stop, _ = cg_loop(dive_deadline, blocked, 0.0)
         dive_log.append(dict(fixed=len(fixed), newly_fixed=[float(xs[i]) for i in chosen],
                              blocked_minutes=len(blocked), node_stop=node_stop,
@@ -162,6 +182,14 @@ def audit_selection(ctx, selected):
     problems = []
     if missing:
         problems.append(f'uncovered trips {missing[:5]}')
+    if ctx.partition:
+        visits = defaultdict(int)
+        for r in records:
+            for t in r['trips']:
+                visits[t] += 1
+        twice = sorted(t for t, n in visits.items() if n > 1)
+        if twice:
+            problems.append(f'trips covered more than once {twice[:5]}')
     if len(records) > ctx.fleet_cap:
         problems.append(f'fleet {len(records)} > {ctx.fleet_cap}')
     if energy < ctx.target - 1e-6:
@@ -219,7 +247,7 @@ class Diver:
     def load(self, columns):
         load = defaultdict(int)
         for i in columns:
-            for st, mm, c in self.ctx.records[i]['capacity_occupancy']:
+            for st, mm, c in self.ctx.occ(i):
                 load[(st, mm)] += c
         return load
 
@@ -232,8 +260,7 @@ class Diver:
             for i in value:
                 self.ctx.variables[i].LB = 1.0
                 self.fixed.add(i)
-            plugs = self.ctx.plugs
-            self.blocked = {k: BLOCK_SURCHARGE for k, v in self.load(self.fixed).items() if v >= plugs[k[0]]}
+            self.blocked = self.ctx.blocked_from(self.load(self.fixed), BLOCK_SURCHARGE)
         self.ctx.m.update()
 
     # ---------------------------------------------------------------- LP reading
@@ -260,12 +287,12 @@ class Diver:
     def compatible(self, frac, tabu):
         """Fractional columns in LP order that are not tabu and fit the fixed plug load."""
         load = self.load(self.fixed)
-        plugs = self.ctx.plugs
+        plugs = self.ctx.limits
         out = []
         for x, i in frac:
             if i in tabu:
                 continue
-            if any(load[(st, mm)] + c > plugs[st] for st, mm, c in self.ctx.records[i]['capacity_occupancy']):
+            if any(load[(st, mm)] + c > plugs[st] for st, mm, c in self.ctx.occ(i)):
                 continue
             out.append((x, i))
         return out
@@ -274,7 +301,7 @@ class Diver:
         """de Vos rule: take columns in LP order while x >= threshold (the first one regardless when
         first_free), skipping plug conflicts with already fixed + chosen columns, within the fleet bound."""
         load = self.load(self.fixed)
-        plugs = self.ctx.plugs
+        plugs = self.ctx.limits
         chosen = []
         for x, i in frac:
             if i in tabu:
@@ -285,7 +312,7 @@ class Diver:
                 break
             if max_fix is not None and len(chosen) >= max_fix:
                 break
-            occ = self.ctx.records[i]['capacity_occupancy']
+            occ = self.ctx.occ(i)
             if any(load[(st, mm)] + c > plugs[st] for st, mm, c in occ):
                 continue
             chosen.append(i)
