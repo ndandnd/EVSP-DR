@@ -1,0 +1,283 @@
+"""Terminal-energy CG with charger-plug capacity: lazy plug rows + exact packed capacity pricing.
+
+Same master as run_terminal_energy_cg.run (trip covering >= 1, aggregate return energy >= target,
+fleet <= cap) plus plug rows  sum_r occ_r(s, m) x_r <= plugs[s]  for (station s, minute m), with
+occ from the conservative 1-minute rule of capacity_event_pricer.  Plug rows are generated lazily:
+after each restricted-LP solve, rows violated by the current solution are added and the LP is
+re-solved before pricing.  Pricing is exact for all generated rows (capacity_terminal_batch with
+lambda = -dual); rows not yet generated have dual 0.  The CG stops certified when no row is
+violated and no column prices out, so the final LP value is the full capacity-LP value on the
+event grid.  Before the MIP every plug row touched by any column whose total occupancy could
+exceed the plug count is added, so the integer selection is plug-feasible at minute resolution.
+"""
+import argparse
+import json
+import math
+import os
+import sys
+import time
+from collections import defaultdict
+from pathlib import Path
+
+import config
+config.CHARGE_START_COST = 0.0  # zero start fee, as in run_terminal_energy_cg
+
+from audit_giro_known_columns import build_problem, HORIZON_MIN  # noqa: E402
+from capacity_event_pricer import CapacityTerminalNetwork, record_occupancy  # noqa: E402
+from config import BUS_COST_KX, CHARGING_STATIONS  # noqa: E402
+from run_terminal_energy_cg import audit_energy, save, sha, NO_SELECTION_EXIT  # noqa: E402
+from utils_v2 import load_station_hourly_prices  # noqa: E402
+
+BIG_M = 1e8  # artificial cost in phase II; must exceed any route cost
+DEFAULT_PLUGS = {'2190L': 1, '4808': 1, '7880C': 1, 'JON_A': 1, '3127L': 2, 'PARX': None}
+
+
+def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, seeds=(),
+        max_iters=100000, rc_eps=1e-6, viol_tol=1e-6):
+    import gurobipy as gp
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=False)
+    plugs = net.plugs
+    started = time.monotonic()
+    m = gp.Model('capacity_terminal_cg')
+    m.Params.Threads = 1
+    m.Params.Method = 1
+    m.Params.LogFile = str(out / 'cg.gurobi.log')
+    rows = {t: m.addConstr(gp.LinExpr() >= 1, name=f'trip_{t}') for t in net.problem.trips}
+    energy_row = m.addConstr(gp.LinExpr() >= target, name='aggregate_return_energy_kwh')
+    fleet_row = m.addConstr(gp.LinExpr() <= fleet_cap, name='fleet_cap')
+    artificial = [m.addVar(obj=1, column=gp.Column([1], [row])) for row in rows.values()]
+    artificial.append(m.addVar(obj=1 / net.g, column=gp.Column([1], [energy_row])))
+    cap_rows = {}
+    incidence = defaultdict(list)  # (station, minute) -> [(var, count)]
+    records, variables, seen = [], [], set()
+    phase = 'artificial-elimination'
+    history = []
+    certified = False
+    stop = 'iteration_limit'
+    pricing_s = lp_s = 0.0
+    rows_added_total = 0
+
+    def add(record):
+        record = audit_energy(net, dict(record))
+        if not record['trips'] or len(set(record['trips'])) != len(record['trips']):
+            raise RuntimeError('Empty or repeated-trip route')
+        occ = {k: v for k, v in record_occupancy(record).items() if plugs.get(k[0]) is not None}
+        key = (frozenset(record['trips']), record['terminal_energy_kwh'], record['cost'],
+               tuple(sorted(occ.items())))
+        if key in seen:
+            return False
+        seen.add(key)
+        coefficients = [1.0] * len(record['trips']) + [record['terminal_energy_kwh'], 1.0]
+        constraints = [rows[t] for t in record['trips']] + [energy_row, fleet_row]
+        for k, count in occ.items():
+            if k in cap_rows:
+                coefficients.append(float(count))
+                constraints.append(cap_rows[k])
+        var = m.addVar(obj=0 if phase == 'artificial-elimination' else record['cost'],
+                       column=gp.Column(coefficients, constraints))
+        for k, count in occ.items():
+            incidence[k].append((var, count))
+        record['capacity_occupancy'] = sorted([s, mm, c] for (s, mm), c in occ.items())
+        variables.append(var)
+        records.append(record)
+        with (out / 'columns.jsonl').open('a') as stream:
+            stream.write(json.dumps(record) + '\n')
+            stream.flush()
+            os.fsync(stream.fileno())
+        return True
+
+    def add_rows(keys):
+        for k in keys:
+            if k in cap_rows:
+                continue
+            expr = gp.LinExpr([float(c) for _v, c in incidence[k]], [v for v, _c in incidence[k]])
+            cap_rows[k] = m.addConstr(expr <= plugs[k[0]], name=f'plug_{k[0]}_{k[1]}')
+        return len(keys)
+
+    def violated():
+        out_keys = []
+        for k, items in incidence.items():
+            if k in cap_rows:
+                continue
+            load = sum(v.X * c for v, c in items)
+            if load > plugs[k[0]] + viol_tol:
+                out_keys.append(k)
+        return out_keys
+
+    for record in seeds:
+        add(record)
+    if not seeds:
+        for node, cost, trip, source_action in net._source_candidates():
+            for sink_cost, energy, action in net.terminal_options.get(node, []):
+                if action['kind'] == 'direct':
+                    record = net._record([source_action, action])
+                    record['terminal_energy_kwh'] = energy
+                    add(record)
+    for iteration in range(max_iters):
+        remaining = cg_seconds - (time.monotonic() - started)
+        if remaining <= 0:
+            stop = 'cg_time_limit'
+            break
+        m.Params.TimeLimit = remaining
+        tick = time.monotonic()
+        m.optimize()
+        lp_s += time.monotonic() - tick
+        if m.Status != gp.GRB.OPTIMAL:
+            stop = 'restricted_lp_not_optimal'
+            break
+        if phase == 'artificial-elimination' and m.ObjVal <= 1e-8:
+            # Big-M phase II: plug rows added later can cut off every current column, so the
+            # artificials stay available at a prohibitive cost instead of being removed.
+            for v in artificial[:-1]:
+                v.Obj = BIG_M
+            artificial[-1].Obj = BIG_M / net.g
+            phase = 'combined-cost'
+            for v, record in zip(variables, records):
+                v.Obj = record['cost']
+            continue
+        new_rows = []
+        if phase == 'combined-cost':
+            new_rows = violated()
+            if new_rows:
+                rows_added_total += add_rows(new_rows)
+                history.append(dict(iteration=iteration, phase=phase, event='plug_rows_added',
+                                    rows_added=len(new_rows), plug_rows=len(cap_rows),
+                                    rmp_objective=m.ObjVal, elapsed_s=time.monotonic() - started))
+                continue
+        tick = time.monotonic()
+        duals = {t: r.Pi for t, r in rows.items()}
+        if phase == 'combined-cost':
+            cap_duals = {k: -row.Pi for k, row in cap_rows.items() if row.Pi < -1e-12}
+            batch = net.capacity_terminal_batch(duals, cap_duals, terminal_dual=energy_row.Pi,
+                                                route_dual=fleet_row.Pi, objective=phase, limit=batch_size)
+        else:
+            cap_duals = {}
+            batch = net.terminal_batch(duals, terminal_dual=energy_row.Pi, route_dual=fleet_row.Pi,
+                                       objective=phase, limit=batch_size)
+        pricing_s += time.monotonic() - tick
+        min_rc = batch[0]['rc'] if batch else None
+        history.append(dict(iteration=iteration, phase=phase, elapsed_s=time.monotonic() - started,
+                            rmp_objective=m.ObjVal, route_weight=sum(v.X for v in variables),
+                            terminal_dual=energy_row.Pi, fleet_dual=fleet_row.Pi,
+                            min_reduced_cost=min_rc, columns=len(records), plug_rows=len(cap_rows),
+                            active_plug_duals=len(cap_duals), lp_seconds=lp_s, pricing_seconds=pricing_s))
+        save(out / 'iterations.json', history)
+        if min_rc is None or min_rc >= -rc_eps:
+            artificial_left = sum(v.X for v in artificial)
+            certified = bool(batch) and phase == 'combined-cost' and artificial_left <= 1e-7
+            stop = ('pricing_certified' if certified else
+                    'capacity_infeasible_artificials_remain' if batch and phase == 'combined-cost' else
+                    'phase_one_infeasible' if batch else 'no_route')
+            break
+        added = sum(add(item['record']) for item in batch if item['rc'] < -rc_eps)
+        if not added:
+            stop = 'negative_reduced_cost_duplicate_requires_audit'
+            break
+    last = next((h for h in reversed(history) if 'min_reduced_cost' in h), None)
+    summary = dict(cg_stop=stop, cg_pricing_certified=certified, cg_seconds=time.monotonic() - started,
+                   terminal_target_kwh=target, fleet_cap=fleet_cap, columns=len(records),
+                   plug_rows_generated=len(cap_rows), last_iteration=last,
+                   proof_scope='expanded_event_graph_capacity_LP_if_certified (1-minute conservative plug rows); '
+                               'MIP_finite_pool_only',
+                   lp_seconds=lp_s, pricing_seconds=pricing_s,
+                   columns_sha256=sha(out / 'columns.jsonl') if records else None)
+    if certified:
+        summary['weighted_full_graph_capacity_lp_lower_bound'] = (
+            last['rmp_objective'] + fleet_cap * min(0.0, last['min_reduced_cost']))
+        summary['certificate_tolerance'] = rc_eps
+    save(out / 'summary.json', summary)
+    # MIP: every plug row whose column total could exceed its plug count.
+    add_rows([k for k, items in incidence.items()
+              if k not in cap_rows and sum(c for _v, c in items) > plugs[k[0]]])
+    summary['plug_rows_in_mip'] = len(cap_rows)
+    for v in artificial:
+        v.UB = 0
+    for v in variables:
+        v.VType = gp.GRB.BINARY
+        v.Obj = 1
+    m.Params.Threads = int(os.environ.get('SLURM_CPUS_PER_TASK', '1'))
+    m.Params.MIPGap = 0
+    m.Params.TimeLimit = mip_seconds / 2
+    m.Params.LogFile = str(out / 'fleet.gurobi.log')
+    tick = time.monotonic()
+    m.optimize()
+    summary['fleet_stage'] = dict(status=m.Status, seconds=time.monotonic() - tick,
+                                  bound=m.ObjBound if m.Status != gp.GRB.INFEASIBLE else None,
+                                  buses=round(m.ObjVal) if m.SolCount else None)
+    if m.SolCount:
+        cap = round(m.ObjVal)
+        starts = [v.X for v in variables]
+        m.addConstr(gp.quicksum(variables) <= cap, name='stage_one_incumbent_fleet_cap')
+        for v, record, start in zip(variables, records, starts):
+            v.Obj = record['cost'] - BUS_COST_KX
+            v.Start = start
+        m.Params.TimeLimit = max(1, mip_seconds - (time.monotonic() - tick))
+        m.Params.LogFile = str(out / 'charging.gurobi.log')
+        m.optimize()
+        selected = [r for r, v in zip(records, variables) if m.SolCount and v.X > .5]
+        summary['charging_stage'] = dict(status=m.Status, cost=m.ObjVal if m.SolCount else None,
+                                         bound=m.ObjBound, fleet=len(selected) if selected else None)
+        if selected:
+            load = defaultdict(int)
+            for r in selected:
+                for s, mm, c in r['capacity_occupancy']:
+                    load[(s, mm)] += c
+            over = {f'{s}:{mm}': v for (s, mm), v in load.items() if v > plugs[s]}
+            summary['selected_plug_violations'] = over
+            summary['selected_terminal_kwh'] = sum(r['terminal_energy_kwh'] for r in selected)
+            summary['selected_continuous_charging_cost'] = sum(
+                r['continuous_realized_cost'] - BUS_COST_KX for r in selected)
+            save(out / 'selected_routes.json', selected)
+    save(out / 'summary.json', summary)
+    m.dispose()
+    return summary
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument('--data-dir', required=True)
+    p.add_argument('--csv', required=True)
+    p.add_argument('--prices', required=True)
+    p.add_argument('--out', required=True)
+    p.add_argument('--cg-seconds', type=float, default=14400)
+    p.add_argument('--mip-seconds', type=float, default=3600)
+    p.add_argument('--target', type=float, default=280.7833253)
+    p.add_argument('--fleet-cap', type=int, default=5)
+    p.add_argument('--plugs', default=json.dumps(DEFAULT_PLUGS))
+    p.add_argument('--seed-routes', action='append', default=[],
+                   help='route JSON list (e.g. a fixed_duty frontier_routes.json) added as initial columns')
+    args = p.parse_args()
+    from master_lp_gurobi import gurobi_preflight
+    gurobi_preflight()
+    data = Path(args.data_dir)
+    problem = build_problem(data, args.csv, max_station_to_trip_wait_min=HORIZON_MIN)
+    prices = load_station_hourly_prices(Path(args.prices), CHARGING_STATIONS)
+    plugs = json.loads(args.plugs)
+    tick = time.monotonic()
+    net = CapacityTerminalNetwork(problem, prices, plugs=plugs, soc_step=2.5, block_min=5,
+                                  g_kwh=240, charge_kw=350, reserve_kwh=0, strict_tariff_coverage=True)
+    graph_seconds = time.monotonic() - tick
+    seeds = []
+    for path in args.seed_routes:
+        seeds.extend(json.loads(Path(path).read_text()))
+    result = run(net, args.out, target=args.target, fleet_cap=args.fleet_cap,
+                 cg_seconds=args.cg_seconds, mip_seconds=args.mip_seconds, seeds=seeds)
+    result.update(graph_seconds=graph_seconds, plugs=plugs, seed_routes=args.seed_routes,
+                  capacity_alternatives=int(len(net.alt_action)),
+                  capacity_terminal_alternatives=len(net.term_rows), packed_arcs=int(net.n_arcs))
+    result['input_hashes'] = {str(path): sha(path) for path in
+                              [data / args.csv, Path(args.prices), data / 'Ref_dict.csv', data / 'par_ref_dhd.csv']}
+    result['inputs'] = dict(data_dir=str(data), instance=str(data / args.csv), tariff=str(Path(args.prices)))
+    result['physics'] = dict(battery_kwh=240, initial_kwh=240, charge_kw=350, reserve_kwh=0, soc_step=2.5,
+                             time_step=5, shared_capacity=True, plug_rows='1-minute conservative, lazy',
+                             charge_start_fee=0, coverage='cover')
+    selected = (Path(args.out) / 'selected_routes.json').is_file()
+    result['selection_state'] = 'selected' if selected else 'no_selection'
+    save(Path(args.out) / 'summary.json', result)
+    if not selected:
+        sys.exit(NO_SELECTION_EXIT)
+
+
+if __name__ == '__main__':
+    main()
