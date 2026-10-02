@@ -161,6 +161,7 @@ def main():
     p.add_argument('--target', type=float, default=280.7833253)
     p.add_argument('--fleet-cap', type=int, default=5)
     p.add_argument('--plugs', default=json.dumps(DEFAULT_PLUGS))
+    p.add_argument('--soc-step', type=float, default=2.5, help='SOC grid step in kWh (both graphs)')
     p.add_argument('--charge-kw', type=float, default=350.0)
     p.add_argument('--battery-kwh', type=float, default=240.0)
     p.add_argument('--start-fee', type=float, default=0.0, help='per-charge start fee (chains used 5)')
@@ -188,10 +189,10 @@ def main():
     problem = build_problem(data, args.csv, max_station_to_trip_wait_min=HORIZON_MIN)
     prices = load_station_hourly_prices(Path(args.prices), CHARGING_STATIONS)
     plugs = json.loads(args.plugs)
-    graph_kw = dict(plugs=plugs, soc_step=2.5, block_min=5, g_kwh=args.battery_kwh, charge_kw=args.charge_kw,
+    graph_kw = dict(plugs=plugs, soc_step=args.soc_step, block_min=5, g_kwh=args.battery_kwh, charge_kw=args.charge_kw,
                     reserve_kwh=0, strict_tariff_coverage=not args.non_strict_tariff)
     physics = dict(battery_kwh=args.battery_kwh, initial_kwh=args.battery_kwh, charge_kw=args.charge_kw,
-                   reserve_kwh=0, soc_step=2.5, time_step=5, charge_start_fee=args.start_fee,
+                   reserve_kwh=0, soc_step=args.soc_step, time_step=5, charge_start_fee=args.start_fee,
                    non_strict_tariff=bool(args.non_strict_tariff), coverage='cover')
     hashes = {str(path): sha(path) for path in
               [data / args.csv, Path(args.prices), data / 'Ref_dict.csv', data / 'par_ref_dhd.csv']}
