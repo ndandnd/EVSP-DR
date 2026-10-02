@@ -146,6 +146,17 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
             m.Params.TimeLimit = remaining
             tick = time.monotonic()
             m.optimize()
+            if phase == 'combined-cost' and m.Status in (gp.GRB.INFEASIBLE, gp.GRB.INF_OR_UNBD):
+                # new plug rows cut off every current column combination: re-admit the big-M slacks
+                for v in artificial:
+                    v.UB = gp.GRB.INFINITY
+                m.optimize()
+            elif (phase == 'combined-cost' and m.Status == gp.GRB.OPTIMAL
+                  and any(v.UB > 0 for v in artificial) and all(v.X <= 1e-9 for v in artificial)):
+                # slacks at zero but basic pin huge degenerate duals (~BIG_M): switch them off again
+                for v in artificial:
+                    v.UB = 0.0
+                m.optimize()
             lp_s += time.monotonic() - tick
             if m.Status != gp.GRB.OPTIMAL:
                 stop = 'restricted_lp_not_optimal'
@@ -155,7 +166,9 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
                 # artificials stay available at a prohibitive cost instead of being removed.
                 for v in artificial[:-1]:
                     v.Obj = BIG_M
+                    v.UB = 0.0
                 artificial[-1].Obj = BIG_M / net.g
+                artificial[-1].UB = 0.0
                 phase = 'combined-cost'
                 for v, record in zip(variables, records):
                     v.Obj = record['cost']
@@ -216,7 +229,18 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
                 break
             added = sum(add(item['record']) for item in batch if item['rc'] < -rc_eps)
             if not added:
-                stop = 'negative_reduced_cost_duplicate_requires_audit'
+                # every negative column already exists: its LP reduced cost is >= -tolerance, so the
+                # negativity is numerical noise at the threshold. Accept as tolerance convergence when
+                # small relative to the dual scale; otherwise stop for audit.
+                scale = max([1.0, abs(energy_row.Pi), abs(fleet_row.Pi)] + [abs(r.Pi) for r in rows.values()])
+                artificial_left = sum(v.X for v in artificial)
+                if (phase == 'combined-cost' and min_rc >= -max(1e-4, 1e-12 * scale)
+                        and artificial_left <= 1e-7):
+                    certified = True
+                    stop = 'pricing_certified_within_tolerance'
+                    history[-1]['tolerance_certificate'] = dict(min_rc=min_rc, dual_scale=scale)
+                else:
+                    stop = 'negative_reduced_cost_duplicate_requires_audit'
                 break
         return stop, certified
 
