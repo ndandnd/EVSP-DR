@@ -282,3 +282,19 @@ class CapacityCGTests(unittest.TestCase):
         self.assertGreater(res['plug_rows_generated'], 0)
         self.assertAlmostEqual(res['last_iteration']['rmp_objective'], full.fun, places=5)
         self.assertEqual(res['selected_plug_violations'], {})
+
+
+class CapacitySmoothingTests(unittest.TestCase):
+    def test_smoothed_cg_reaches_same_certified_lp(self):
+        import tempfile
+        from run_capacity_terminal_cg import run
+        values = []
+        for alpha in (0.0, 0.5, 0.8):
+            net = CapacityTerminalNetwork(contested_problem(), flat_prices(), plugs=PLUGS, **KW)
+            with tempfile.TemporaryDirectory() as tmp:
+                res = run(net, Path(tmp) / 'run', target=0.0, fleet_cap=2, cg_seconds=120, mip_seconds=20,
+                          smoothing=alpha)
+            self.assertTrue(res['cg_pricing_certified'], (alpha, res['cg_stop']))
+            values.append(res['last_iteration']['rmp_objective'])
+        self.assertAlmostEqual(values[0], values[1], places=5)
+        self.assertAlmostEqual(values[0], values[2], places=5)

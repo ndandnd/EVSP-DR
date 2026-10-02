@@ -33,7 +33,7 @@ DEFAULT_PLUGS = {'2190L': 1, '4808': 1, '7880C': 1, 'JON_A': 1, '3127L': 2, 'PAR
 
 
 def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, seeds=(),
-        max_iters=100000, rc_eps=1e-6, viol_tol=1e-6):
+        max_iters=100000, rc_eps=1e-6, viol_tol=1e-6, smoothing=0.0):
     import gurobipy as gp
     out = Path(out)
     out.mkdir(parents=True, exist_ok=False)
@@ -57,6 +57,25 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
     stop = 'iteration_limit'
     pricing_s = lp_s = 0.0
     rows_added_total = 0
+    center, best_bound = None, -math.inf  # Wentges stability center (trip, beta, gamma, plug duals)
+
+    def mix(a, b, alpha):
+        trips = {t: alpha * a[0].get(t, 0.0) + (1 - alpha) * b[0].get(t, 0.0) for t in rows}
+        plugsd = {k: alpha * a[3].get(k, 0.0) + (1 - alpha) * b[3].get(k, 0.0) for k in set(a[3]) | set(b[3])}
+        return (trips, alpha * a[1] + (1 - alpha) * b[1], alpha * a[2] + (1 - alpha) * b[2],
+                {k: v for k, v in plugsd.items() if v > 1e-12})
+
+    def lagrangian(point, min_rc):
+        # dual objective of the current master (rows not yet generated have dual 0) + K * min rc
+        value = (sum(point[0].values()) + point[1] * target + point[2] * fleet_cap
+                 - sum(lam * plugs[k[0]] for k, lam in point[3].items()))
+        return value + fleet_cap * min(0.0, min_rc)
+
+    def true_rc(record, point):
+        occ = record_occupancy(record)
+        return (record['cost'] - sum(point[0].get(t, 0.0) for t in record['trips'])
+                - point[1] * record['terminal_energy_kwh'] - point[2]
+                + sum(point[3].get(k, 0.0) * c for k, c in occ.items()))
 
     def add(record):
         record = audit_energy(net, dict(record))
@@ -149,9 +168,26 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
         duals = {t: r.Pi for t, r in rows.items()}
         if phase == 'combined-cost':
             cap_duals = {k: -row.Pi for k, row in cap_rows.items() if row.Pi < -1e-12}
-            batch = net.capacity_terminal_batch(duals, cap_duals, terminal_dual=energy_row.Pi,
-                                                route_dual=fleet_row.Pi, objective=phase, limit=batch_size)
-            pricing_stats = dict(net.last_stats)
+            true = (duals, energy_row.Pi, fleet_row.Pi, cap_duals)
+            mispriced = False
+            if smoothing > 0 and center is not None:
+                point = mix(center, true, smoothing)
+                batch = net.capacity_terminal_batch(point[0], point[3], terminal_dual=point[1],
+                                                    route_dual=point[2], objective=phase, limit=batch_size)
+                bound = lagrangian(point, batch[0]['rc'] if batch else 0.0)
+                if bound > best_bound:
+                    best_bound, center = bound, point
+                for item in batch:
+                    item['rc'] = true_rc(item['record'], true)
+                batch = sorted((item for item in batch if item['rc'] < -rc_eps), key=lambda x: x['rc'])
+                mispriced = not batch
+            if smoothing == 0 or center is None or mispriced:
+                batch = net.capacity_terminal_batch(duals, cap_duals, terminal_dual=energy_row.Pi,
+                                                    route_dual=fleet_row.Pi, objective=phase, limit=batch_size)
+                bound = lagrangian(true, batch[0]['rc'] if batch else 0.0)
+                if bound > best_bound or center is None:
+                    best_bound, center = max(bound, best_bound), true
+            pricing_stats = dict(net.last_stats, smoothing_mispriced=mispriced, lagrangian_bound=best_bound)
         else:
             cap_duals = {}
             pricing_stats = {}
@@ -248,6 +284,7 @@ def main():
     p.add_argument('--target', type=float, default=280.7833253)
     p.add_argument('--fleet-cap', type=int, default=5)
     p.add_argument('--plugs', default=json.dumps(DEFAULT_PLUGS))
+    p.add_argument('--smoothing', type=float, default=0.0, help='Wentges dual smoothing alpha (0 = off)')
     p.add_argument('--seed-routes', action='append', default=[],
                    help='route JSON list (e.g. a fixed_duty frontier_routes.json) added as initial columns')
     args = p.parse_args()
@@ -265,8 +302,9 @@ def main():
     for path in args.seed_routes:
         seeds.extend(json.loads(Path(path).read_text()))
     result = run(net, args.out, target=args.target, fleet_cap=args.fleet_cap,
-                 cg_seconds=args.cg_seconds, mip_seconds=args.mip_seconds, seeds=seeds)
-    result.update(graph_seconds=graph_seconds, plugs=plugs, seed_routes=args.seed_routes,
+                 cg_seconds=args.cg_seconds, mip_seconds=args.mip_seconds, seeds=seeds,
+                 smoothing=args.smoothing)
+    result.update(graph_seconds=graph_seconds, plugs=plugs, smoothing=args.smoothing, seed_routes=args.seed_routes,
                   capacity_alternatives=net.n_alternatives, capacity_window_keys=int(len(net.key_arrival)),
                   capacity_terminal_alternatives=int(len(net.t_src)), packed_arcs=int(net.n_arcs))
     result['input_hashes'] = {str(path): sha(path) for path in
