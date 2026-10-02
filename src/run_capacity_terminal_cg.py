@@ -35,7 +35,8 @@ DEFAULT_PLUGS = {'2190L': 1, '4808': 1, '7880C': 1, 'JON_A': 1, '3127L': 2, 'PAR
 
 
 def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, seeds=(),
-        max_iters=100000, rc_eps=1e-6, viol_tol=1e-6, smoothing=0.0, dive_seconds=0.0, dive_theta=0.7):
+        max_iters=100000, rc_eps=1e-6, viol_tol=1e-6, smoothing=0.0, dive_seconds=0.0, dive_theta=0.7,
+        integer_pricing_seconds=0.0, integer_pricing_options=None):
     import gurobipy as gp
     out = Path(out)
     out.mkdir(parents=True, exist_ok=False)
@@ -317,6 +318,22 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
         for i in fixed:
             variables[i].LB = 0.0
         save(out / 'summary.json', summary)
+    if integer_pricing_seconds > 0 and phase == 'combined-cost':
+        # HEURISTIC integer-aware CG (IPColGen adaptation, src/integer_pricing.py): adds repair
+        # columns to the pool and returns a plug-feasible selection used only as a MIP start.
+        # The LP certificate fields above are final and are not touched.
+        from types import SimpleNamespace
+        from integer_pricing import integer_pricing
+        ctx = SimpleNamespace(m=m, net=net, records=records, variables=variables, add=add, add_rows=add_rows,
+                              violated=violated, rows=rows, energy_row=energy_row, fleet_row=fleet_row,
+                              cap_rows=cap_rows, artificial=artificial, plugs=plugs, target=target,
+                              fleet_cap=fleet_cap, out=out)
+        ip = integer_pricing(ctx, integer_pricing_seconds, start=sorted(dive_start) if dive_start else None,
+                             **(integer_pricing_options or {}))
+        summary['integer_pricing'] = dict(ip['summary'], columns_sha256_after=sha(out / 'columns.jsonl'))
+        if ip['incumbent'] is not None:
+            dive_start = set(ip['incumbent'])
+        save(out / 'summary.json', summary)
     # MIP: every plug row whose column total could exceed its plug count.
     add_rows([k for k, items in incidence.items()
               if k not in cap_rows and sum(c for _v, c in items) > plugs[k[0]]])
@@ -381,6 +398,14 @@ def main():
     p.add_argument('--smoothing', type=float, default=0.0, help='Wentges dual smoothing alpha (0 = off)')
     p.add_argument('--dive-seconds', type=float, default=0.0, help='GERAD/de Vos dive budget after CG (0 = off)')
     p.add_argument('--dive-theta', type=float, default=0.7, help='fix all columns with LP value >= theta per step')
+    p.add_argument('--integer-pricing-seconds', type=float, default=0.0,
+                   help='HEURISTIC IPColGen-style repair/improvement LNS before the pool MIP (0 = off)')
+    p.add_argument('--integer-pricing-gamma', type=float, default=0.9, help='complementarity weight on LP duals')
+    p.add_argument('--integer-pricing-beta0', type=float, default=0.5,
+                   help='initial dynamic penalty, relative to the mean trip dual / plug-minute price scale')
+    p.add_argument('--integer-pricing-rep-seconds', type=float, default=10.0, help='time cap per [REP] MIP')
+    p.add_argument('--integer-pricing-rep-columns', choices=['pool', 'repair'], default='pool',
+                   help='[REP] over Theorem-1-admissible pool columns (default) or repair columns only (paper)')
     p.add_argument('--charge-kw', type=float, default=350.0)
     p.add_argument('--battery-kwh', type=float, default=240.0)
     p.add_argument('--start-fee', type=float, default=0.0, help='per-charge start fee (chains used 5)')
@@ -407,7 +432,11 @@ def main():
         seeds.extend(json.loads(Path(path).read_text()))
     result = run(net, args.out, target=args.target, fleet_cap=args.fleet_cap,
                  cg_seconds=args.cg_seconds, mip_seconds=args.mip_seconds, seeds=seeds,
-                 smoothing=args.smoothing, dive_seconds=args.dive_seconds, dive_theta=args.dive_theta)
+                 smoothing=args.smoothing, dive_seconds=args.dive_seconds, dive_theta=args.dive_theta,
+                 integer_pricing_seconds=args.integer_pricing_seconds,
+                 integer_pricing_options=dict(gamma=args.integer_pricing_gamma, beta0=args.integer_pricing_beta0,
+                                              rep_seconds=args.integer_pricing_rep_seconds,
+                                              rep_columns=args.integer_pricing_rep_columns))
     result.update(graph_seconds=graph_seconds, plugs=plugs, smoothing=args.smoothing, seed_routes=args.seed_routes,
                   capacity_alternatives=net.n_alternatives, capacity_window_keys=int(len(net.key_arrival)),
                   capacity_terminal_alternatives=int(len(net.t_src)), packed_arcs=int(net.n_arcs))
@@ -419,6 +448,10 @@ def main():
                              plug_rows='1-minute conservative, lazy', charge_start_fee=args.start_fee,
                              coverage='cover')
     result['dive_settings'] = dict(seconds=args.dive_seconds, theta=args.dive_theta)
+    if args.integer_pricing_seconds > 0:
+        result['integer_pricing_settings'] = dict(
+            seconds=args.integer_pricing_seconds, gamma=args.integer_pricing_gamma, beta0=args.integer_pricing_beta0,
+            rep_seconds=args.integer_pricing_rep_seconds, rep_columns=args.integer_pricing_rep_columns)
     selected = (Path(args.out) / 'selected_routes.json').is_file()
     result['selection_state'] = 'selected' if selected else 'no_selection'
     save(Path(args.out) / 'summary.json', result)
