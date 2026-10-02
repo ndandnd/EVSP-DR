@@ -255,6 +255,14 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
                 else:
                     stop = 'negative_reduced_cost_duplicate_requires_audit'
                 break
+        else:
+            # max_iters ran out right after adding columns or plug rows: same re-solve as the deadline exit
+            m.Params.TimeLimit = 300
+            m.optimize()
+            if phase == 'combined-cost' and m.Status in (gp.GRB.INFEASIBLE, gp.GRB.INF_OR_UNBD):
+                for v in artificial:
+                    v.UB = gp.GRB.INFINITY
+                m.optimize()
         return stop, certified
 
     stop, certified = cg_loop(started + cg_seconds, {}, smoothing)

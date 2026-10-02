@@ -438,3 +438,46 @@ class CapacityTimeLimitTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp:
                 run(net, Path(tmp) / 'run', target=0.0, fleet_cap=2, cg_seconds=cg_seconds, mip_seconds=10,
                     dive_seconds=0.5)
+
+    def test_dive_survives_deadline_right_after_column_additions(self):
+        """Deterministic reproduction of the cluster crash on the deadline path: a fake clock jumps past
+        the CG deadline during pricing call k (k = 1, 2 end in phase II right after add_columns). Fails
+        with 'Index out of range for attribute X' on 67455b19; fixed by the re-solve in 473c5fdc."""
+        import tempfile
+        import time as real_time
+        from unittest import mock
+        import run_capacity_terminal_cg as driver
+        for k in (1, 2):
+            for mode in ('simple', 'strong'):
+                clock = dict(offset=0.0, calls=0)
+                fake = SimpleNamespace(monotonic=lambda: real_time.monotonic() + clock['offset'], time=real_time.time)
+                net = CapacityTerminalNetwork(contested_problem(), flat_prices(), plugs=PLUGS, **KW)
+                price = net.capacity_terminal_batch
+
+                def jumping(*args, **kwargs):
+                    clock['calls'] += 1
+                    if clock['calls'] == k:
+                        clock['offset'] += 1e6
+                    return price(*args, **kwargs)
+                net.capacity_terminal_batch = jumping
+                with tempfile.TemporaryDirectory() as tmp, mock.patch.object(driver, 'time', fake):
+                    res = driver.run(net, Path(tmp) / 'run', target=0.0, fleet_cap=2, cg_seconds=120,
+                                     mip_seconds=10, dive_seconds=5, dive_mode=mode)
+                self.assertEqual(res['cg_stop'], 'cg_time_limit')
+                self.assertIn('dive', res, f'k={k} mode={mode}')
+
+    def test_dive_survives_iteration_limit_right_after_column_additions(self):
+        """Deterministic reproduction of the cluster crash ('Index out of range for attribute X').
+        On this fixture max_iters 5-6 end cg_loop in phase II right after add_columns; without the
+        re-solve on that exit the dive reads .X on columns the LP has not seen (fails on 1818ce06)."""
+        import tempfile
+        from run_capacity_terminal_cg import run
+        for max_iters in (5, 6):
+            for mode in ('simple', 'strong', 'lds', 'ricard'):
+                net = CapacityTerminalNetwork(contested_problem(), flat_prices(), plugs=PLUGS, **KW)
+                with tempfile.TemporaryDirectory() as tmp:
+                    res = run(net, Path(tmp) / 'run', target=0.0, fleet_cap=2, cg_seconds=120, mip_seconds=10,
+                              max_iters=max_iters, dive_seconds=5, dive_mode=mode)
+                self.assertEqual(res['cg_stop'], 'iteration_limit')
+                self.assertEqual(res['last_iteration']['phase'], 'combined-cost')
+                self.assertIn('dive', res, f'max_iters={max_iters} mode={mode}')
