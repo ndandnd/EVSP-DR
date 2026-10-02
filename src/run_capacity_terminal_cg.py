@@ -26,6 +26,7 @@ config.CHARGE_START_COST = (float(sys.argv[sys.argv.index('--start-fee') + 1])
 from audit_giro_known_columns import build_problem, HORIZON_MIN  # noqa: E402
 from capacity_event_pricer import CapacityTerminalNetwork, record_occupancy  # noqa: E402
 from config import BUS_COST_KX, CHARGING_STATIONS  # noqa: E402
+from dive_strategies import MODES as DIVE_MODES, DiveContext, run_dive  # noqa: E402
 from run_terminal_energy_cg import audit_energy, save, sha, NO_SELECTION_EXIT  # noqa: E402
 from stabilization import Stabilizer, add_columns, parse_smoothing, resolve_partial_pricing  # noqa: E402
 from utils_v2 import load_station_hourly_prices  # noqa: E402
@@ -43,7 +44,7 @@ DEFAULT_PLUGS = {'2190L': 1, '4808': 1, '7880C': 1, 'JON_A': 1, '3127L': 2, 'PAR
 
 def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, seeds=(),
         max_iters=100000, rc_eps=1e-6, viol_tol=1e-6, smoothing=0.0, dive_seconds=0.0, dive_theta=0.7,
-        partial_pricing=None, directional=False):
+        partial_pricing=None, directional=False, dive_mode='simple', dive_options=None):
     # smoothing: 0 = off, alpha in (0, 1) = fixed Wentges, 'auto' = Pessoa et al. self-adjusting (stabilization.py)
     # partial_pricing: None = add every negative column of the batch, N = stop after N new columns
     if directional and smoothing != 'auto':
@@ -253,63 +254,12 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
     save(out / 'summary.json', summary)
     dive_start = None
     if dive_seconds > 0 and phase == 'combined-cost':
-        # GERAD / de Vos dive: fix the columns the LP is (nearly) sure about, keep pricing around
-        # them, block plug minutes the fixed columns saturate, repeat until the LP is integral.
-        dive_deadline = time.monotonic() + dive_seconds
-        fixed, blocked, dive_log = set(), {}, []
-        dive_state = 'time_limit'
-        while time.monotonic() < dive_deadline:
-            if m.Status != gp.GRB.OPTIMAL:
-                dive_state = 'lp_not_optimal'
-                break
-            xs = [v.X for v in variables]
-            art = sum(v.X for v in artificial)
-            frac = sorted(((x, i) for i, x in enumerate(xs) if i not in fixed and 1e-6 < x < 1 - 1e-6),
-                          reverse=True)
-            if not frac:
-                dive_state = 'integral' if art <= 1e-7 else 'infeasible_artificials'
-                break
-            load = defaultdict(int)
-            for i in fixed:
-                for st, mm, c in records[i]['capacity_occupancy']:
-                    load[(st, mm)] += c
-            chosen = []
-            for x, i in frac:
-                if chosen and x < dive_theta:
-                    break
-                if len(fixed) + len(chosen) + 1 > fleet_cap:
-                    break
-                occ = records[i]['capacity_occupancy']
-                if any(load[(st, mm)] + c > plugs[st] for st, mm, c in occ):
-                    continue
-                chosen.append(i)
-                for st, mm, c in occ:
-                    load[(st, mm)] += c
-            if not chosen:
-                dive_state = 'no_fixable_column'
-                break
-            for i in chosen:
-                variables[i].LB = 1.0
-                fixed.add(i)
-            blocked = {k: 1e7 for k, v in load.items() if v >= plugs[k[0]]}
-            node_stop, _ = cg_loop(dive_deadline, blocked, 0.0)
-            dive_log.append(dict(fixed=len(fixed), newly_fixed=[float(xs[i]) for i in chosen],
-                                 blocked_minutes=len(blocked), node_stop=node_stop,
-                                 rmp_objective=m.ObjVal if m.Status == gp.GRB.OPTIMAL else None,
-                                 columns=len(records), elapsed_s=time.monotonic() - started))
-            save(out / 'dive.json', dive_log)
-        dive_selected = [i for i, v in enumerate(variables) if m.Status == gp.GRB.OPTIMAL and v.X > 1 - 1e-6]
-        summary['dive'] = dict(state=dive_state, steps=len(dive_log), fixed=len(fixed),
-                               rmp_objective=m.ObjVal if m.Status == gp.GRB.OPTIMAL else None,
-                               columns_after_dive=len(records), theta=dive_theta)
-        if dive_state == 'integral':
-            sel = [records[i] for i in dive_selected]
-            summary['dive'].update(buses=len(sel), charging_cost=sum(r['cost'] - BUS_COST_KX for r in sel))
-            dive_start = set(dive_selected)
-            save(out / 'dive_selected_routes.json', sel)
-        for i in fixed:
-            variables[i].LB = 0.0
-        save(out / 'summary.json', summary)
+        # primal dive after the certified LP (heuristic; never affects the certificate above)
+        ctx = DiveContext(m=m, variables=variables, records=records, artificial=artificial, plugs=plugs,
+                          fleet_row=fleet_row, fleet_cap=fleet_cap, trip_rows=rows, target=target,
+                          cg_loop=cg_loop, history=history, out=out, started=started, save=save)
+        dive_start = run_dive(ctx, summary, mode=dive_mode, seconds=dive_seconds, theta=dive_theta,
+                              options=dive_options)
     # MIP: every plug row whose column total could exceed its plug count.
     add_rows([k for k, items in incidence.items()
               if k not in cap_rows and sum(c for _v, c in items) > plugs[k[0]]])
@@ -381,6 +331,23 @@ def main():
                         'finite plug count; 0/absent = add the whole batch)')
     p.add_argument('--dive-seconds', type=float, default=0.0, help='GERAD/de Vos dive budget after CG (0 = off)')
     p.add_argument('--dive-theta', type=float, default=0.7, help='fix all columns with LP value >= theta per step')
+    p.add_argument('--dive-mode', choices=DIVE_MODES, default='simple',
+                   help='simple = de Vos theta dive (unchanged); lds = Sadykov limited discrepancy search; '
+                        'strong = Sadykov strong diving; ricard = GERAD fleet-count then >=0.99 rounding')
+    p.add_argument('--dive-max-discrepancy', type=int, default=2, help='LDS backtracks per root-leaf path')
+    p.add_argument('--dive-max-depth', type=int, default=0, help='LDS: backtrack only at depth <= this (0 = any)')
+    p.add_argument('--dive-candidates', type=int, default=3, help='strong diving: candidates per node')
+    p.add_argument('--dive-strong-cg-seconds', type=float, default=0.0,
+                   help='strong diving: CG seconds per candidate evaluation (0 = restricted LP re-solve only)')
+    p.add_argument('--dive-strong-depth', type=int, default=0,
+                   help='strong diving only at depth <= this, theta rule below (0 = every node)')
+    p.add_argument('--dive-restarts', type=int, default=0, help='Sadykov diving with restarts: iterations')
+    p.add_argument('--dive-fix-ratio', type=float, default=0.5, help='restarts: share of incumbent re-fixed')
+    p.add_argument('--dive-perturb', type=float, default=0.0,
+                   help='Charnes covering-rhs perturbation epsilon during the dive (0 = off)')
+    p.add_argument('--dive-explore', action='store_true',
+                   help='LDS: keep exploring after the first integer leaf (prune by incumbent)')
+    p.add_argument('--dive-seed', type=int, default=0, help='seed for restarts / perturbation')
     p.add_argument('--charge-kw', type=float, default=350.0)
     p.add_argument('--battery-kwh', type=float, default=240.0)
     p.add_argument('--start-fee', type=float, default=0.0, help='per-charge start fee (chains used 5)')
@@ -410,10 +377,16 @@ def main():
     seeds = []
     for path in args.seed_routes:
         seeds.extend(json.loads(Path(path).read_text()))
+    dive_options = dict(max_discrepancy=args.dive_max_discrepancy, max_depth=args.dive_max_depth,
+                        candidates=args.dive_candidates, strong_cg_seconds=args.dive_strong_cg_seconds,
+                        strong_depth=args.dive_strong_depth, restarts=args.dive_restarts,
+                        fix_ratio=args.dive_fix_ratio, perturb=args.dive_perturb, explore=args.dive_explore,
+                        seed=args.dive_seed)
     result = run(net, args.out, target=args.target, fleet_cap=args.fleet_cap,
                  cg_seconds=args.cg_seconds, mip_seconds=args.mip_seconds, seeds=seeds,
                  smoothing=args.smoothing, dive_seconds=args.dive_seconds, dive_theta=args.dive_theta,
-                 partial_pricing=partial, directional=args.directional_smoothing)
+                 partial_pricing=partial, directional=args.directional_smoothing,
+                 dive_mode=args.dive_mode, dive_options=dive_options)
     if partial is not None or args.directional_smoothing:
         result['stabilization_settings'] = dict(partial_pricing=partial, directional=args.directional_smoothing)
     result.update(graph_seconds=graph_seconds, plugs=plugs, smoothing=args.smoothing, seed_routes=args.seed_routes,
@@ -427,6 +400,8 @@ def main():
                              plug_rows='1-minute conservative, lazy', charge_start_fee=args.start_fee,
                              coverage='cover')
     result['dive_settings'] = dict(seconds=args.dive_seconds, theta=args.dive_theta)
+    if args.dive_mode != 'simple':
+        result['dive_settings'].update(mode=args.dive_mode, **dive_options)
     selected = (Path(args.out) / 'selected_routes.json').is_file()
     result['selection_state'] = 'selected' if selected else 'no_selection'
     save(Path(args.out) / 'summary.json', result)
