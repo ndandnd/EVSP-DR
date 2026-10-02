@@ -59,7 +59,7 @@ Line numbers refer to the local full texts under `outputs/literature_walkthrough
 | `alpha_0 = 0.5` for the auto schedule | Pessoa v4 l.1068 | `ALPHA0_AUTO` |
 | Directional smoothing (Table 2), `beta = cos gamma`, switched off during mis-pricing | Pessoa v4 l.660-696 | `Stabilizer.directional_point` |
 | Directional smoothing *not* recommended for vehicle routing | Pessoa v4 l.1226-1229 | Off by default; separate flag |
-| Smoothed (denser) duals can make pricing harder | Pessoa v4 l.184-187, l.1121-1122 | Limitation (union of plug-dual minutes) |
+| Smoothed (denser) duals can make pricing harder | Pessoa v4 l.363-366, l.1121-1122 | Limitation (union of plug-dual minutes) |
 | Fixed-alpha decreasing schedule in EVSP CG (alpha 0.9, minus 0.1 on failure) | Parmentier et al. `guide_parts/cg/fulltexts/parmentier_v2.txt` l.814-817 | Context; `auto` generalises it |
 | Degeneracy remedy in GERAD EVSP CG: Charnes constraint perturbation | Ricard et al. `ricard2025/paper.txt` l.714-735 | Not implemented (different remedy, see limitations) |
 | Partial pricing ("Klein & Schiffer style": stop after N negative columns) | Requested by the lead. **Source not available locally; anchor unverified.** | `add_columns(limit=N)`; `resolve_partial_pricing` |
@@ -231,7 +231,7 @@ The certified LP values must agree to 1e-5 relative across arms. Any disagreemen
   infeasible), duals reach ~1e8. The alpha update then sees huge inner products and usually raises
   alpha early. This affects speed only.
 - **Denser plug duals.** Smoothed plug duals are the union of the centre's and the LP's active
-  minutes, so the capacity re-costing touches more window keys per call (Pessoa l.184-187).
+  minutes, so the capacity re-costing touches more window keys per call (Pessoa l.363-366).
 - **Partial pricing.** `N` counts columns and ignores which plug minutes they occupy. A smarter rule
   would skip columns that share a saturated minute. The "Klein & Schiffer" attribution could not be
   checked against a local full text.
