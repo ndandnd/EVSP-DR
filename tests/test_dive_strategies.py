@@ -6,8 +6,12 @@
 * every mode returns an integral, plug-feasible selection on contested_problem;
 * on multi_problem(4, 56, a_only=(0, 2)) with theta=0.5 the simple dive fixes three columns at 0.5
   and ends with big-M artificials; LDS backtracks and finds the optimum, as do strong and ricard;
-* a fixed-pool synthetic master (no pricing) pins down backtracking, exact state restoration, the
-  Ricard fleet-count branch, strong-diving ranking, restarts and the Charnes perturbation.
+* strong diving scored by a short CG per candidate, and strong diving to depth 1 only, reach it too;
+* the CG certificate (returned and on-disk summary, columns_sha256 prefix) is identical whatever the
+  mode, and the CG rows a non-simple dive appends to iterations.json are tagged in_dive;
+* a fixed-pool synthetic master (no pricing) pins down backtracking, exact state restoration (also
+  when the budget runs out inside a node), the Ricard fleet-count branch, strong-diving ranking,
+  restarts and the Charnes perturbation.
 """
 import hashlib
 import json

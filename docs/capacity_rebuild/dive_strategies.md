@@ -30,10 +30,19 @@ charging cost 27):
 | simple | infeasible_artificials | 1 step | n/a       | n/a          | no start       |
 | lds    | integral              | 5     | 2          | 0            | 4 buses, 27.0  |
 | strong | integral              | 3     | 0          | 6            | 4 buses, 27.0  |
+| strong, `--dive-strong-cg-seconds 30` | integral | 3 | 0 | 6        | 4 buses, 27.0  |
+| strong, `--dive-strong-depth 1` | integral | 4  | 1          | 3            | 4 buses, 27.0  |
 | ricard | integral              | 3     | 0          | 0            | 4 buses, 27.0  |
 
 LDS needed two discrepancies. The first is the failed 3-column fixing, retried as a 1-column fixing.
 The second is the same pattern one level deeper (`dive.json` of the test).
+
+**What the fixture shows and what it does not.** It shows the dive *mechanism*: the simple dive
+ends without a start, and the new modes reach an integral, audited leaf. It does not show an
+end-to-end gain: on this small pool the two-stage pool MIP already finds 4 buses and 27 when it
+starts from the simple dive's failure, because the MIP sees every column. Whether a better dive
+start (and the columns the dive adds) changes `fleet_stage` and `charging_stage` on the 62-trip k5
+cells is the question for the cluster pilot (§7).
 
 ## 2. Modes
 
@@ -75,6 +84,16 @@ Sadykov et al.'s Tables 1–3, with exact state snapshot and restore:
   otherwise the schedule with the largest value. Pure Ricard has no backtracking; use
   `--dive-max-discrepancy 0`.
 
+  *Deviation.* Ricard branches with "one or two child nodes with upper and lower bounds on the
+  depot capacity" (l.694–696), that is `Σx ≤ ⌊Σx⌋` and/or `Σx ≥ ⌈Σx⌉`. Here the dive takes the
+  `≥ ⌈Σx⌉` child as an equality and never the `≤ ⌊Σx⌋` child. In this master every route costs
+  `BUS_COST_KX = 1e5` plus its charging cost, which is far below 1e5. So the LP route weight is
+  essentially the minimum fractional fleet, and `≤ ⌊Σx⌋` is usually LP-infeasible. Under
+  `≥ ⌈Σx⌉`, each extra unit of route weight costs 1e5 and saves at most one route's charging cost,
+  so the LP sits at `⌈Σx⌉` anyway. If `≤ ⌊Σx⌋` were feasible, this dive would not try it; that
+  case is a heuristic loss, not an error. Ricard's rounding strategies (ii) connection arcs and
+  (iii) any arc are not implemented (§8).
+
 ### Multi-column fixing and backtracking (deviation from Table 2)
 
 Sadykov rounds one column per node, so `|T|` equals the number of discrepancies. The de Vos rule
@@ -98,19 +117,29 @@ handles them differently:
   every integer cover stays feasible. A `1 + ε` rhs would forbid covering a trip exactly once.
   Off by default. Use it only if dive-node CG shows degenerate stalling.
 
+  *Deviation.* Ricard perturbs a set-partitioning master (eq. 20–24, l.714–750) with bounded,
+  penalised under- and over-cover variables `0 ≤ η⁺ ≤ ξ⁺`, `0 ≤ η⁻ ≤ ξ⁻` (costs δ⁺, δ⁻), during the
+  whole solve. This master is a covering one, so over-covering is already free and only the
+  under-cover side matters. The rhs form used here is the plain Charnes perturbation, which is
+  Ricard's `η⁺` with `ξ⁺ = ε·u_t` and `δ⁺ = 0`. It is applied during the dive only. Side effect:
+  with `ε·u_t` above the integrality tolerance (1e-6), every column in the LP support sits at about
+  `1 − ε·u`, not at 1, so it counts as fractional and is a rounding candidate. With θ < 1 the theta
+  rule then fixes all near-1 columns at once (a near-1 multi-fix), which is why perturbed dives
+  take few nodes.
+
 ## 3. Literature mapping
 
 | idea | source anchor | implemented as |
 |---|---|---|
 | pure diving template, residual master, rounding = lower bound on column | Sadykov et al. 2019 preprint §5.1, Table 1 (`sadykov_diving_preprint.txt` l.469–523) | `Diver.node` + `apply(('fix', R))` (LB = 1) |
 | round one column, closest to integer | Sadykov §5.1 l.534–540 | single-column fallback; `theta > 1` gives pure Sadykov rounding in `lds` |
-| LDS with tabu list, maxDiscrepancy, maxDepth | Sadykov §5.2, Table 2 (l.541–602) | `Diver.node` loop, `tabu` frozenset passed to children, `--dive-max-discrepancy`, `--dive-max-depth` |
+| LDS with tabu list, maxDiscrepancy, maxDepth | Sadykov §5.2, Table 2 (l.545–602) | `Diver.node` loop, `tabu` frozenset passed to children, `--dive-max-discrepancy`, `--dive-max-depth` |
 | diving for feasibility (maxDepth = ∞, stop at first feasible) | Sadykov l.593–602; parameters l.781 | default `lds` behaviour (`explore=False`) |
 | strong diving: candidates, tentative fixing + CG, smallest dual bound | Sadykov §5.3, Table 3 (l.603–656), maxCandidates l.785 | `Diver.strong_rank`, `--dive-candidates`, `--dive-strong-cg-seconds` |
-| strong diving only to a fixed depth, then regular diving | Parmentier, Martinelli & Vidal TS 2023 §4.4 (`parmentier_v2.txt` l.1165–1175); best fleet config (2,2,1,T) l.1337–1345 | `--dive-strong-depth` |
+| strong diving only to a fixed depth, then regular diving | Parmentier, Martinelli & Vidal TS 2023 §4.4 (`parmentier_v2.txt` l.1151–1175); calibration (SDDL, SDMS, DMR, SR) l.1290–1310; best fleet config (2,2,1,T) l.1337–1346 | `--dive-strong-depth` (SDDL), `--dive-candidates` (SDMS), `--dive-theta > 1` for one route per regular step (DMR = 1) |
 | diving with restarts (fixRatio, numIterations) | Sadykov §5.4, Table 4 (l.657–689; fixRatio = 0.5, 10 iterations l.782) | `--dive-restarts`, `--dive-fix-ratio` |
-| vehicle-count branching first; ≥ 0.99 schedules, up to 3; else largest | Ricard, Desaulniers, Lodi & Rousseau §3.2 (`ricard2025/paper.txt` l.692–707) | `mode='ricard'`, fleet-row sense/rhs mutation, `ricard_threshold=0.99`, `ricard_max_fix=3` |
-| Charnes constraint perturbation against degeneracy | Ricard §3.3 (l.714–725) | `--dive-perturb` (rhs 1 − ε·u) |
+| vehicle-count branching first; ≥ 0.99 schedules, up to 3; else largest | Ricard, Desaulniers, Lodi & Rousseau §3.2 (`ricard2025/paper.txt` l.692–707) | `mode='ricard'`, fleet-row sense/rhs mutation (equality, deviation in §2), `ricard_threshold=0.99`, `ricard_max_fix=3` |
+| Charnes constraint perturbation against degeneracy | Ricard §3.3, eq. 20–24 (l.714–750) | `--dive-perturb` (rhs 1 − ε·u; deviation in §2) |
 | θ = 0.7 multi-fixing, saturated station/time nodes removed | de Vos, van Lieshout & Dollevoet TS 2024 §4.2.4.2 (`de_vos_vor.txt` l.878–916), θ choice l.1138–1176, node removal Table 10 l.1465–1512 | `simple` (unchanged) and the theta rule in `lds`; `blocked` surcharge map `BLOCK_SURCHARGE = 1e7` |
 
 Considered but not used here: Pessoa et al. (automatic and directional smoothing) belong to
@@ -123,7 +152,14 @@ is a separate branch (`cap-ipcolgen`) and works with any dive start produced her
    `summary.json` before the hook is called. The dive changes only bounds, the fleet row and the
    trip rhs, and §2 shows that every change is undone. It adds columns and plug rows, and both are
    valid for the full master. The Lagrangian bound and certificate fields are never recomputed after
-   the dive.
+   the dive. `test_certificate_identical_across_modes_and_dive_rows_tagged` runs `simple`,
+   `lds --dive-explore --dive-restarts 2`, `strong` and `ricard --dive-perturb 1e-4` on the same
+   cell. It checks that `cg_stop`, `cg_pricing_certified`,
+   `weighted_full_graph_capacity_lp_lower_bound`, `certificate_tolerance`, `columns`,
+   `columns_sha256`, `plug_rows_generated` and `last_iteration` are identical, both in the returned
+   summary and in `summary.json`. `columns_sha256` is the hash of the first `columns` lines of
+   `columns.jsonl`: the file keeps growing during the dive (as at `40c531a1`), so verify the hash on
+   that prefix, not on the whole file.
 2. **Pricing stays exact for the dive LP's real rows.** The `blocked` surcharge is a pricing-only
    penalty on minutes already saturated by fixed columns. Any new column that uses such a minute
    would violate an existing plug row, because the fixed columns already fill it, so the column
@@ -148,10 +184,13 @@ is a separate branch (`cap-ipcolgen`) and works with any dive start produced her
    reached by a time-limited CG can be integral while violating a plug row that has not been
    generated yet. Such a leaf counts as a failed node and is not recorded.
 5. **Dive-time `iterations.json` rows are not bounds.** `cg_loop` keeps appending
-   `lagrangian_bound` while it runs inside the dive. Those values include the blocked surcharges
-   and, in `ricard`, an equality fleet row, while `lagrangian()` still multiplies by `fleet_cap`.
-   They are not valid lower bounds. This was already true of `simple`. The certificate is the one
-   written to `summary.json` before the dive.
+   `lagrangian_bound` while it runs inside the dive. Those values price a node LP (fixed columns,
+   blocked surcharges, in `ricard` an equality fleet row while `lagrangian()` still multiplies by
+   `fleet_cap`, and a perturbed rhs). They are not valid lower bounds of the master. In the
+   non-simple modes every row appended during the dive carries `in_dive: true`, so a reader can
+   drop them. `simple` stays bit-identical and does not tag them, as at `40c531a1`: there, every
+   row after `summary.last_iteration` belongs to the dive. The certificate is the one written to
+   `summary.json` before the dive.
 6. **The MIP keeps its own feasibility.** The dive selection is only a MIP `Start`. The pool MIP
    still adds every touchable plug row and decides by itself. The summary also includes the
    independent audit of the dive selection (`dive.audit`, empty when the selection is feasible).
@@ -209,6 +248,11 @@ cases are:
   `rmp_objective` (the incumbent's combined cost), `audit`;
 * `settings`, `heuristic: true`.
 
+Two keys differ in meaning from `simple`. `last_failure` is the reason the most recent failed
+node failed; it stays set when a later branch succeeds, so read it with `state`. The non-simple
+summary has no `fixed` key: in `simple`, `fixed` counts LB-fixed columns, and the number of
+selected columns is `buses`.
+
 `dive.json` has one entry per event, of kind `node`, `strong_eval`, `restart` or `backtrack`. Each
 entry records:
 
@@ -237,20 +281,27 @@ Suggested arms per cell, with everything else equal:
 
 1. `--dive-mode simple` (control);
 2. `--dive-mode lds --dive-max-discrepancy 3`;
-3. `--dive-mode strong --dive-candidates 3 --dive-strong-depth 2 --dive-strong-cg-seconds 60`
-   (Parmentier (2, ·, 1) style);
+3. `--dive-mode strong --dive-candidates 2 --dive-strong-depth 2 --dive-theta 1.01
+   --dive-strong-cg-seconds 60`. This is Parmentier's best fleet configuration (2, 2, 1, ·): strong
+   diving to depth 2 with 2 candidates, then one route per regular step (θ > 1 fixes only the
+   largest column). The singleton-route part (SR = T) holds already, because without
+   `--seed-routes` the CG starts from the single-trip direct routes. A variant with
+   `--dive-candidates 3 --dive-theta 0.7` keeps the de Vos multi-fix below depth 2;
 4. `--dive-mode ricard --dive-max-discrepancy 2`;
 5. the best of 2–4 plus `--dive-restarts 5 --dive-explore`.
 
 Each pricing call takes 1.5–4 s with plug duals, so a 60 s CG budget per strong candidate is about
-15–40 pricing rounds. The depth is at most 5 because every fixed column is a bus, so a strong dive
-with 3 candidates costs about 15 candidate evaluations. What to compare:
+15–40 pricing rounds. The depth is at most 5 because every fixed column is a bus. With strong
+diving to depth 2 and 2 candidates, a dive costs 4 candidate evaluations (at most 4 minutes at
+60 s each) before the regular steps. Strong diving at every node with 3 candidates costs up to
+15. What to compare:
 
 * `dive.state`;
 * `fleet_stage.status` (3 = INFEASIBLE before);
 * `charging_stage.cost` against the certified LP (`last_iteration.rmp_objective − 5·BUS_COST_KX`);
 * `dive.charging_cost`, `dive.nodes`, `dive.backtracks`, `dive.seconds`;
-* the `cg_iterations` per node in `dive.json`.
+* the `cg_iterations` per node in `dive.json`;
+* `iterations.json` rows with `in_dive: true` (dive-time pricing effort; not bounds).
 
 The dive also enriches the column pool (`columns_after_dive`). That enrichment can help the MIP
 even when the dive itself fails.
@@ -265,8 +316,17 @@ even when the dive itself fails.
 * Strong-diving scores from a plain LP re-solve (the default, `strong_cg_seconds = 0`) see only
   the current pool. A candidate that looks infeasible (`inf`) may be feasible after pricing.
   Infinite-score candidates stay in the sibling list and are tried last.
-* In `--dive-explore` mode, the incumbent pruning compares node LP values that include the blocked
-  surcharges in pricing, so it is not a valid bound.
+* In `--dive-explore` mode (and during restarts), a node is pruned when its LP value is at least
+  the incumbent cost. When the node's CG stopped on the time limit, that value is a restricted-LP
+  value, which can lie above the node's true LP value, so the pruning can cut a subtree that holds
+  a better leaf. The pruning is therefore heuristic, and no bound is reported from it. (A lowered
+  covering rhs only makes node values smaller, so `--dive-perturb` makes pruning weaker, not
+  wrong.)
+* Memory and time at the k5 scale: the dive never touches the packed-arc arrays. Per node it keeps
+  the LP vector `xs` and the sorted fractional list (one float per column, a few MB for 10⁴–10⁵
+  columns). The recursion depth is at most `fleet_cap + 1`. A snapshot is the fixed set, the
+  blocked-minute map and about 63 artificial bounds. The cost is the CG work per node, as in
+  `simple`.
 * Restart subsets come from a seeded RNG, so repeated cells with the same seed are reproducible.
   Different seeds give different restarts.
 * The Ricard fleet-count branch is tested only on the synthetic odd-cycle pool. Every fixture with
