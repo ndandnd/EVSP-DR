@@ -298,3 +298,27 @@ class CapacitySmoothingTests(unittest.TestCase):
             values.append(res['last_iteration']['rmp_objective'])
         self.assertAlmostEqual(values[0], values[1], places=5)
         self.assertAlmostEqual(values[0], values[2], places=5)
+
+
+class CapacityDiveTests(unittest.TestCase):
+    def test_dive_reaches_integral_plug_feasible_solution(self):
+        import json as _json
+        import tempfile
+        from run_capacity_terminal_cg import run
+        net = CapacityTerminalNetwork(contested_problem(), flat_prices(), plugs=PLUGS, **KW)
+        with tempfile.TemporaryDirectory() as tmp:
+            res = run(net, Path(tmp) / 'run', target=0.0, fleet_cap=2, cg_seconds=120, mip_seconds=20,
+                      dive_seconds=60)
+            sel = _json.loads((Path(tmp) / 'run' / 'dive_selected_routes.json').read_text()) \
+                if (Path(tmp) / 'run' / 'dive_selected_routes.json').exists() else []
+        self.assertEqual(res['dive']['state'], 'integral', res['dive'])
+        self.assertLessEqual(res['dive']['buses'], 2)
+        covered = {t for r in sel for t in r['trips']}
+        self.assertEqual(covered, {0, 1, 2, 3})
+        load = {}
+        for r in sel:
+            for s_, m_, c in r['capacity_occupancy']:
+                load[(s_, m_)] = load.get((s_, m_), 0) + c
+        self.assertTrue(all(v <= PLUGS[s_] for (s_, _m), v in load.items()))
+        self.assertGreaterEqual(res['dive']['charging_cost'] + 1e-6, res['charging_stage']['cost'])
+        self.assertEqual(res['selected_plug_violations'], {})

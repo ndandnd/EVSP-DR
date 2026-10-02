@@ -20,7 +20,9 @@ from collections import defaultdict
 from pathlib import Path
 
 import config
-config.CHARGE_START_COST = 0.0  # zero start fee, as in run_terminal_energy_cg
+# Start fee must be set before pricing/replay modules import it (campaign default 0; chains used 5).
+config.CHARGE_START_COST = (float(sys.argv[sys.argv.index('--start-fee') + 1])
+                            if '--start-fee' in sys.argv else 0.0)
 
 from audit_giro_known_columns import build_problem, HORIZON_MIN  # noqa: E402
 from capacity_event_pricer import CapacityTerminalNetwork, record_occupancy  # noqa: E402
@@ -33,7 +35,7 @@ DEFAULT_PLUGS = {'2190L': 1, '4808': 1, '7880C': 1, 'JON_A': 1, '3127L': 2, 'PAR
 
 
 def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, seeds=(),
-        max_iters=100000, rc_eps=1e-6, viol_tol=1e-6, smoothing=0.0):
+        max_iters=100000, rc_eps=1e-6, viol_tol=1e-6, smoothing=0.0, dive_seconds=0.0, dive_theta=0.7):
     import gurobipy as gp
     out = Path(out)
     out.mkdir(parents=True, exist_ok=False)
@@ -133,86 +135,92 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
                     record = net._record([source_action, action])
                     record['terminal_energy_kwh'] = energy
                     add(record)
-    for iteration in range(max_iters):
-        remaining = cg_seconds - (time.monotonic() - started)
-        if remaining <= 0:
-            stop = 'cg_time_limit'
-            break
-        m.Params.TimeLimit = remaining
-        tick = time.monotonic()
-        m.optimize()
-        lp_s += time.monotonic() - tick
-        if m.Status != gp.GRB.OPTIMAL:
-            stop = 'restricted_lp_not_optimal'
-            break
-        if phase == 'artificial-elimination' and m.ObjVal <= 1e-8:
-            # Big-M phase II: plug rows added later can cut off every current column, so the
-            # artificials stay available at a prohibitive cost instead of being removed.
-            for v in artificial[:-1]:
-                v.Obj = BIG_M
-            artificial[-1].Obj = BIG_M / net.g
-            phase = 'combined-cost'
-            for v, record in zip(variables, records):
-                v.Obj = record['cost']
-            continue
-        new_rows = []
-        if phase == 'combined-cost':
-            new_rows = violated()
-            if new_rows:
-                rows_added_total += add_rows(new_rows)
-                history.append(dict(iteration=iteration, phase=phase, event='plug_rows_added',
-                                    rows_added=len(new_rows), plug_rows=len(cap_rows),
-                                    rmp_objective=m.ObjVal, elapsed_s=time.monotonic() - started))
+    def cg_loop(deadline, blocked, smoothing):
+        nonlocal phase, center, best_bound, pricing_s, lp_s, rows_added_total
+        stop, certified = 'iteration_limit', False
+        for iteration in range(max_iters):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                stop = 'cg_time_limit'
+                break
+            m.Params.TimeLimit = remaining
+            tick = time.monotonic()
+            m.optimize()
+            lp_s += time.monotonic() - tick
+            if m.Status != gp.GRB.OPTIMAL:
+                stop = 'restricted_lp_not_optimal'
+                break
+            if phase == 'artificial-elimination' and m.ObjVal <= 1e-8:
+                # Big-M phase II: plug rows added later can cut off every current column, so the
+                # artificials stay available at a prohibitive cost instead of being removed.
+                for v in artificial[:-1]:
+                    v.Obj = BIG_M
+                artificial[-1].Obj = BIG_M / net.g
+                phase = 'combined-cost'
+                for v, record in zip(variables, records):
+                    v.Obj = record['cost']
                 continue
-        tick = time.monotonic()
-        duals = {t: r.Pi for t, r in rows.items()}
-        if phase == 'combined-cost':
-            cap_duals = {k: -row.Pi for k, row in cap_rows.items() if row.Pi < -1e-12}
-            true = (duals, energy_row.Pi, fleet_row.Pi, cap_duals)
-            mispriced = False
-            if smoothing > 0 and center is not None:
-                point = mix(center, true, smoothing)
-                batch = net.capacity_terminal_batch(point[0], point[3], terminal_dual=point[1],
-                                                    route_dual=point[2], objective=phase, limit=batch_size)
-                bound = lagrangian(point, batch[0]['rc'] if batch else 0.0)
-                if bound > best_bound:
-                    best_bound, center = bound, point
-                for item in batch:
-                    item['rc'] = true_rc(item['record'], true)
-                batch = sorted((item for item in batch if item['rc'] < -rc_eps), key=lambda x: x['rc'])
-                mispriced = not batch
-            if smoothing == 0 or center is None or mispriced:
-                batch = net.capacity_terminal_batch(duals, cap_duals, terminal_dual=energy_row.Pi,
-                                                    route_dual=fleet_row.Pi, objective=phase, limit=batch_size)
-                bound = lagrangian(true, batch[0]['rc'] if batch else 0.0)
-                if bound > best_bound or center is None:
-                    best_bound, center = max(bound, best_bound), true
-            pricing_stats = dict(net.last_stats, smoothing_mispriced=mispriced, lagrangian_bound=best_bound)
-        else:
-            cap_duals = {}
-            pricing_stats = {}
-            batch = net.terminal_batch(duals, terminal_dual=energy_row.Pi, route_dual=fleet_row.Pi,
-                                       objective=phase, limit=batch_size)
-        pricing_s += time.monotonic() - tick
-        min_rc = batch[0]['rc'] if batch else None
-        history.append(dict(iteration=iteration, phase=phase, elapsed_s=time.monotonic() - started,
-                            rmp_objective=m.ObjVal, route_weight=sum(v.X for v in variables),
-                            terminal_dual=energy_row.Pi, fleet_dual=fleet_row.Pi,
-                            min_reduced_cost=min_rc, columns=len(records), plug_rows=len(cap_rows),
-                            active_plug_duals=len(cap_duals), lp_seconds=lp_s, pricing_seconds=pricing_s,
-                            pricing_call_seconds=time.monotonic() - tick, **pricing_stats))
-        save(out / 'iterations.json', history)
-        if min_rc is None or min_rc >= -rc_eps:
-            artificial_left = sum(v.X for v in artificial)
-            certified = bool(batch) and phase == 'combined-cost' and artificial_left <= 1e-7
-            stop = ('pricing_certified' if certified else
-                    'capacity_infeasible_artificials_remain' if batch and phase == 'combined-cost' else
-                    'phase_one_infeasible' if batch else 'no_route')
-            break
-        added = sum(add(item['record']) for item in batch if item['rc'] < -rc_eps)
-        if not added:
-            stop = 'negative_reduced_cost_duplicate_requires_audit'
-            break
+            new_rows = []
+            if phase == 'combined-cost':
+                new_rows = violated()
+                if new_rows:
+                    rows_added_total += add_rows(new_rows)
+                    history.append(dict(iteration=iteration, phase=phase, event='plug_rows_added',
+                                        rows_added=len(new_rows), plug_rows=len(cap_rows),
+                                        rmp_objective=m.ObjVal, elapsed_s=time.monotonic() - started))
+                    continue
+            tick = time.monotonic()
+            duals = {t: r.Pi for t, r in rows.items()}
+            if phase == 'combined-cost':
+                cap_duals = {k: -row.Pi for k, row in cap_rows.items() if row.Pi < -1e-12}
+                true = (duals, energy_row.Pi, fleet_row.Pi, cap_duals)
+                mispriced = False
+                if smoothing > 0 and center is not None:
+                    point = mix(center, true, smoothing)
+                    batch = net.capacity_terminal_batch(point[0], {**point[3], **blocked}, terminal_dual=point[1],
+                                                        route_dual=point[2], objective=phase, limit=batch_size)
+                    bound = lagrangian(point, batch[0]['rc'] if batch else 0.0)
+                    if bound > best_bound:
+                        best_bound, center = bound, point
+                    for item in batch:
+                        item['rc'] = true_rc(item['record'], true)
+                    batch = sorted((item for item in batch if item['rc'] < -rc_eps), key=lambda x: x['rc'])
+                    mispriced = not batch
+                if smoothing == 0 or center is None or mispriced:
+                    batch = net.capacity_terminal_batch(duals, {**cap_duals, **blocked}, terminal_dual=energy_row.Pi,
+                                                        route_dual=fleet_row.Pi, objective=phase, limit=batch_size)
+                    bound = lagrangian(true, batch[0]['rc'] if batch else 0.0)
+                    if bound > best_bound or center is None:
+                        best_bound, center = max(bound, best_bound), true
+                pricing_stats = dict(net.last_stats, smoothing_mispriced=mispriced, lagrangian_bound=best_bound)
+            else:
+                cap_duals = {}
+                pricing_stats = {}
+                batch = net.terminal_batch(duals, terminal_dual=energy_row.Pi, route_dual=fleet_row.Pi,
+                                           objective=phase, limit=batch_size)
+            pricing_s += time.monotonic() - tick
+            min_rc = batch[0]['rc'] if batch else None
+            history.append(dict(iteration=iteration, phase=phase, elapsed_s=time.monotonic() - started,
+                                rmp_objective=m.ObjVal, route_weight=sum(v.X for v in variables),
+                                terminal_dual=energy_row.Pi, fleet_dual=fleet_row.Pi,
+                                min_reduced_cost=min_rc, columns=len(records), plug_rows=len(cap_rows),
+                                active_plug_duals=len(cap_duals), lp_seconds=lp_s, pricing_seconds=pricing_s,
+                                pricing_call_seconds=time.monotonic() - tick, **pricing_stats))
+            save(out / 'iterations.json', history)
+            if min_rc is None or min_rc >= -rc_eps:
+                artificial_left = sum(v.X for v in artificial)
+                certified = bool(batch) and phase == 'combined-cost' and artificial_left <= 1e-7
+                stop = ('pricing_certified' if certified else
+                        'capacity_infeasible_artificials_remain' if batch and phase == 'combined-cost' else
+                        'phase_one_infeasible' if batch else 'no_route')
+                break
+            added = sum(add(item['record']) for item in batch if item['rc'] < -rc_eps)
+            if not added:
+                stop = 'negative_reduced_cost_duplicate_requires_audit'
+                break
+        return stop, certified
+
+    stop, certified = cg_loop(started + cg_seconds, {}, smoothing)
     last = next((h for h in reversed(history) if 'min_reduced_cost' in h), None)
     summary = dict(cg_stop=stop, cg_pricing_certified=certified, cg_seconds=time.monotonic() - started,
                    terminal_target_kwh=target, fleet_cap=fleet_cap, columns=len(records),
@@ -226,6 +234,65 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
             last['rmp_objective'] + fleet_cap * min(0.0, last['min_reduced_cost']))
         summary['certificate_tolerance'] = rc_eps
     save(out / 'summary.json', summary)
+    dive_start = None
+    if dive_seconds > 0 and phase == 'combined-cost':
+        # GERAD / de Vos dive: fix the columns the LP is (nearly) sure about, keep pricing around
+        # them, block plug minutes the fixed columns saturate, repeat until the LP is integral.
+        dive_deadline = time.monotonic() + dive_seconds
+        fixed, blocked, dive_log = set(), {}, []
+        dive_state = 'time_limit'
+        while time.monotonic() < dive_deadline:
+            if m.Status != gp.GRB.OPTIMAL:
+                dive_state = 'lp_not_optimal'
+                break
+            xs = [v.X for v in variables]
+            art = sum(v.X for v in artificial)
+            frac = sorted(((x, i) for i, x in enumerate(xs) if i not in fixed and 1e-6 < x < 1 - 1e-6),
+                          reverse=True)
+            if not frac:
+                dive_state = 'integral' if art <= 1e-7 else 'infeasible_artificials'
+                break
+            load = defaultdict(int)
+            for i in fixed:
+                for st, mm, c in records[i]['capacity_occupancy']:
+                    load[(st, mm)] += c
+            chosen = []
+            for x, i in frac:
+                if chosen and x < dive_theta:
+                    break
+                if len(fixed) + len(chosen) + 1 > fleet_cap:
+                    break
+                occ = records[i]['capacity_occupancy']
+                if any(load[(st, mm)] + c > plugs[st] for st, mm, c in occ):
+                    continue
+                chosen.append(i)
+                for st, mm, c in occ:
+                    load[(st, mm)] += c
+            if not chosen:
+                dive_state = 'no_fixable_column'
+                break
+            for i in chosen:
+                variables[i].LB = 1.0
+                fixed.add(i)
+            blocked = {k: 1e7 for k, v in load.items() if v >= plugs[k[0]]}
+            node_stop, _ = cg_loop(dive_deadline, blocked, 0.0)
+            dive_log.append(dict(fixed=len(fixed), newly_fixed=[float(xs[i]) for i in chosen],
+                                 blocked_minutes=len(blocked), node_stop=node_stop,
+                                 rmp_objective=m.ObjVal if m.Status == gp.GRB.OPTIMAL else None,
+                                 columns=len(records), elapsed_s=time.monotonic() - started))
+            save(out / 'dive.json', dive_log)
+        dive_selected = [i for i, v in enumerate(variables) if m.Status == gp.GRB.OPTIMAL and v.X > 1 - 1e-6]
+        summary['dive'] = dict(state=dive_state, steps=len(dive_log), fixed=len(fixed),
+                               rmp_objective=m.ObjVal if m.Status == gp.GRB.OPTIMAL else None,
+                               columns_after_dive=len(records), theta=dive_theta)
+        if dive_state == 'integral':
+            sel = [records[i] for i in dive_selected]
+            summary['dive'].update(buses=len(sel), charging_cost=sum(r['cost'] - BUS_COST_KX for r in sel))
+            dive_start = set(dive_selected)
+            save(out / 'dive_selected_routes.json', sel)
+        for i in fixed:
+            variables[i].LB = 0.0
+        save(out / 'summary.json', summary)
     # MIP: every plug row whose column total could exceed its plug count.
     add_rows([k for k, items in incidence.items()
               if k not in cap_rows and sum(c for _v, c in items) > plugs[k[0]]])
@@ -239,6 +306,9 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
     m.Params.MIPGap = 0
     m.Params.TimeLimit = mip_seconds / 2
     m.Params.LogFile = str(out / 'fleet.gurobi.log')
+    if dive_start is not None:
+        for i, v in enumerate(variables):
+            v.Start = 1.0 if i in dive_start else 0.0
     tick = time.monotonic()
     m.optimize()
     summary['fleet_stage'] = dict(status=m.Status, seconds=time.monotonic() - tick,
@@ -285,6 +355,11 @@ def main():
     p.add_argument('--fleet-cap', type=int, default=5)
     p.add_argument('--plugs', default=json.dumps(DEFAULT_PLUGS))
     p.add_argument('--smoothing', type=float, default=0.0, help='Wentges dual smoothing alpha (0 = off)')
+    p.add_argument('--dive-seconds', type=float, default=0.0, help='GERAD/de Vos dive budget after CG (0 = off)')
+    p.add_argument('--dive-theta', type=float, default=0.7, help='fix all columns with LP value >= theta per step')
+    p.add_argument('--charge-kw', type=float, default=350.0)
+    p.add_argument('--battery-kwh', type=float, default=240.0)
+    p.add_argument('--start-fee', type=float, default=0.0, help='per-charge start fee (chains used 5)')
     p.add_argument('--seed-routes', action='append', default=[],
                    help='route JSON list (e.g. a fixed_duty frontier_routes.json) added as initial columns')
     args = p.parse_args()
@@ -295,24 +370,29 @@ def main():
     prices = load_station_hourly_prices(Path(args.prices), CHARGING_STATIONS)
     plugs = json.loads(args.plugs)
     tick = time.monotonic()
+    if config.CHARGE_START_COST != args.start_fee:
+        raise RuntimeError('start fee was not applied before imports')
     net = CapacityTerminalNetwork(problem, prices, plugs=plugs, soc_step=2.5, block_min=5,
-                                  g_kwh=240, charge_kw=350, reserve_kwh=0, strict_tariff_coverage=True)
+                                  g_kwh=args.battery_kwh, charge_kw=args.charge_kw, reserve_kwh=0,
+                                  strict_tariff_coverage=True)
     graph_seconds = time.monotonic() - tick
     seeds = []
     for path in args.seed_routes:
         seeds.extend(json.loads(Path(path).read_text()))
     result = run(net, args.out, target=args.target, fleet_cap=args.fleet_cap,
                  cg_seconds=args.cg_seconds, mip_seconds=args.mip_seconds, seeds=seeds,
-                 smoothing=args.smoothing)
+                 smoothing=args.smoothing, dive_seconds=args.dive_seconds, dive_theta=args.dive_theta)
     result.update(graph_seconds=graph_seconds, plugs=plugs, smoothing=args.smoothing, seed_routes=args.seed_routes,
                   capacity_alternatives=net.n_alternatives, capacity_window_keys=int(len(net.key_arrival)),
                   capacity_terminal_alternatives=int(len(net.t_src)), packed_arcs=int(net.n_arcs))
     result['input_hashes'] = {str(path): sha(path) for path in
                               [data / args.csv, Path(args.prices), data / 'Ref_dict.csv', data / 'par_ref_dhd.csv']}
     result['inputs'] = dict(data_dir=str(data), instance=str(data / args.csv), tariff=str(Path(args.prices)))
-    result['physics'] = dict(battery_kwh=240, initial_kwh=240, charge_kw=350, reserve_kwh=0, soc_step=2.5,
-                             time_step=5, shared_capacity=True, plug_rows='1-minute conservative, lazy',
-                             charge_start_fee=0, coverage='cover')
+    result['physics'] = dict(battery_kwh=args.battery_kwh, initial_kwh=args.battery_kwh, charge_kw=args.charge_kw,
+                             reserve_kwh=0, soc_step=2.5, time_step=5, shared_capacity=True,
+                             plug_rows='1-minute conservative, lazy', charge_start_fee=args.start_fee,
+                             coverage='cover')
+    result['dive_settings'] = dict(seconds=args.dive_seconds, theta=args.dive_theta)
     selected = (Path(args.out) / 'selected_routes.json').is_file()
     result['selection_state'] = 'selected' if selected else 'no_selection'
     save(Path(args.out) / 'summary.json', result)
