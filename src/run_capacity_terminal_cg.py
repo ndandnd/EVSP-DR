@@ -12,7 +12,6 @@ exceed the plug count is added, so the integer selection is plug-feasible at min
 """
 import argparse
 import json
-import math
 import os
 import sys
 import time
@@ -28,6 +27,7 @@ from audit_giro_known_columns import build_problem, HORIZON_MIN  # noqa: E402
 from capacity_event_pricer import CapacityTerminalNetwork, record_occupancy  # noqa: E402
 from config import BUS_COST_KX, CHARGING_STATIONS  # noqa: E402
 from run_terminal_energy_cg import audit_energy, save, sha, NO_SELECTION_EXIT  # noqa: E402
+from stabilization import Stabilizer, add_columns, parse_smoothing, resolve_partial_pricing  # noqa: E402
 from utils_v2 import load_station_hourly_prices  # noqa: E402
 
 BIG_M = 1e8  # artificial cost in phase II; must exceed any route cost
@@ -35,7 +35,10 @@ DEFAULT_PLUGS = {'2190L': 1, '4808': 1, '7880C': 1, 'JON_A': 1, '3127L': 2, 'PAR
 
 
 def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, seeds=(),
-        max_iters=100000, rc_eps=1e-6, viol_tol=1e-6, smoothing=0.0, dive_seconds=0.0, dive_theta=0.7):
+        max_iters=100000, rc_eps=1e-6, viol_tol=1e-6, smoothing=0.0, dive_seconds=0.0, dive_theta=0.7,
+        partial_pricing=None, directional=False):
+    # smoothing: 0 = off, alpha in (0, 1) = fixed Wentges, 'auto' = Pessoa et al. self-adjusting (stabilization.py)
+    # partial_pricing: None = add every negative column of the batch, N = stop after N new columns
     import gurobipy as gp
     out = Path(out)
     out.mkdir(parents=True, exist_ok=False)
@@ -59,25 +62,8 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
     stop = 'iteration_limit'
     pricing_s = lp_s = 0.0
     rows_added_total = 0
-    center, best_bound = None, -math.inf  # Wentges stability center (trip, beta, gamma, plug duals)
-
-    def mix(a, b, alpha):
-        trips = {t: alpha * a[0].get(t, 0.0) + (1 - alpha) * b[0].get(t, 0.0) for t in rows}
-        plugsd = {k: alpha * a[3].get(k, 0.0) + (1 - alpha) * b[3].get(k, 0.0) for k in set(a[3]) | set(b[3])}
-        return (trips, alpha * a[1] + (1 - alpha) * b[1], alpha * a[2] + (1 - alpha) * b[2],
-                {k: v for k, v in plugsd.items() if v > 1e-12})
-
-    def lagrangian(point, min_rc):
-        # dual objective of the current master (rows not yet generated have dual 0) + K * min rc
-        value = (sum(point[0].values()) + point[1] * target + point[2] * fleet_cap
-                 - sum(lam * plugs[k[0]] for k, lam in point[3].items()))
-        return value + fleet_cap * min(0.0, min_rc)
-
-    def true_rc(record, point):
-        occ = record_occupancy(record)
-        return (record['cost'] - sum(point[0].get(t, 0.0) for t in record['trips'])
-                - point[1] * record['terminal_energy_kwh'] - point[2]
-                + sum(point[3].get(k, 0.0) * c for k, c in occ.items()))
+    # Wentges stability center / best Lagrangian bound / alpha schedule (trip, beta, gamma, plug duals)
+    stabilizer = Stabilizer(trips=rows, target=target, fleet_cap=fleet_cap, plugs=plugs, directional=directional)
 
     def add(record):
         record = audit_energy(net, dict(record))
@@ -136,7 +122,7 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
                     record['terminal_energy_kwh'] = energy
                     add(record)
     def cg_loop(deadline, blocked, smoothing):
-        nonlocal phase, center, best_bound, pricing_s, lp_s, rows_added_total
+        nonlocal phase, pricing_s, lp_s, rows_added_total
         stop, certified = 'iteration_limit', False
         for iteration in range(max_iters):
             remaining = deadline - time.monotonic()
@@ -184,28 +170,17 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
                     continue
             tick = time.monotonic()
             duals = {t: r.Pi for t, r in rows.items()}
+            exact_pass = True
             if phase == 'combined-cost':
                 cap_duals = {k: -row.Pi for k, row in cap_rows.items() if row.Pi < -1e-12}
                 true = (duals, energy_row.Pi, fleet_row.Pi, cap_duals)
-                mispriced = False
-                if smoothing > 0 and center is not None:
-                    point = mix(center, true, smoothing)
-                    batch = net.capacity_terminal_batch(point[0], {**point[3], **blocked}, terminal_dual=point[1],
-                                                        route_dual=point[2], objective=phase, limit=batch_size)
-                    bound = lagrangian(point, batch[0]['rc'] if batch else 0.0)
-                    if bound > best_bound:
-                        best_bound, center = bound, point
-                    for item in batch:
-                        item['rc'] = true_rc(item['record'], true)
-                    batch = sorted((item for item in batch if item['rc'] < -rc_eps), key=lambda x: x['rc'])
-                    mispriced = not batch
-                if smoothing == 0 or center is None or mispriced:
-                    batch = net.capacity_terminal_batch(duals, {**cap_duals, **blocked}, terminal_dual=energy_row.Pi,
-                                                        route_dual=fleet_row.Pi, objective=phase, limit=batch_size)
-                    bound = lagrangian(true, batch[0]['rc'] if batch else 0.0)
-                    if bound > best_bound or center is None:
-                        best_bound, center = max(bound, best_bound), true
-                pricing_stats = dict(net.last_stats, smoothing_mispriced=mispriced, lagrangian_bound=best_bound)
+
+                def price_at(point):
+                    return net.capacity_terminal_batch(point[0], {**point[3], **blocked}, terminal_dual=point[1],
+                                                       route_dual=point[2], objective=phase, limit=batch_size)
+                batch, info, exact_pass = stabilizer.price(true, price_at, smoothing, rc_eps,
+                                                           plug_keys=cap_rows.keys() if smoothing == 'auto' else ())
+                pricing_stats = dict(net.last_stats, **info)
             else:
                 cap_duals = {}
                 pricing_stats = {}
@@ -222,12 +197,20 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
             save(out / 'iterations.json', history)
             if min_rc is None or min_rc >= -rc_eps:
                 artificial_left = sum(v.X for v in artificial)
-                certified = bool(batch) and phase == 'combined-cost' and artificial_left <= 1e-7
+                certified = bool(batch) and phase == 'combined-cost' and artificial_left <= 1e-7 and exact_pass
                 stop = ('pricing_certified' if certified else
                         'capacity_infeasible_artificials_remain' if batch and phase == 'combined-cost' else
                         'phase_one_infeasible' if batch else 'no_route')
                 break
-            added = sum(add(item['record']) for item in batch if item['rc'] < -rc_eps)
+            added = add_columns(batch, add, rc_eps, partial_pricing)
+            if partial_pricing is not None:
+                history[-1]['columns_added'] = added
+            if not added and not exact_pass:
+                # only already-known columns came back from a SMOOTHED pass: that is no proof; force a
+                # true-dual pricing pass on the next iteration (certificates need an exact pass).
+                stabilizer.force_exact = True
+                history[-1]['forced_exact_pass'] = True
+                continue
             if not added:
                 # every negative column already exists: its LP reduced cost is >= -tolerance, so the
                 # negativity is numerical noise at the threshold. Accept as tolerance convergence when
@@ -378,7 +361,14 @@ def main():
     p.add_argument('--target', type=float, default=280.7833253)
     p.add_argument('--fleet-cap', type=int, default=5)
     p.add_argument('--plugs', default=json.dumps(DEFAULT_PLUGS))
-    p.add_argument('--smoothing', type=float, default=0.0, help='Wentges dual smoothing alpha (0 = off)')
+    p.add_argument('--smoothing', type=parse_smoothing, default=0.0,
+                   help='Wentges dual smoothing: alpha in [0,1) fixed (0 = off) or "auto" (Pessoa et al. 2018 '
+                        'self-adjusting alpha, mis-pricing schedule); see docs/capacity_rebuild/stabilization.md')
+    p.add_argument('--directional-smoothing', action='store_true',
+                   help='with --smoothing auto: Pessoa et al. directional smoothing (beta = cos gamma)')
+    p.add_argument('--partial-pricing', nargs='?', const='auto', default=None,
+                   help='add at most N NEW negative columns per CG iteration (bare flag or "auto" = minimum '
+                        'finite plug count; 0/absent = add the whole batch)')
     p.add_argument('--dive-seconds', type=float, default=0.0, help='GERAD/de Vos dive budget after CG (0 = off)')
     p.add_argument('--dive-theta', type=float, default=0.7, help='fix all columns with LP value >= theta per step')
     p.add_argument('--charge-kw', type=float, default=350.0)
@@ -395,6 +385,9 @@ def main():
     problem = build_problem(data, args.csv, max_station_to_trip_wait_min=HORIZON_MIN)
     prices = load_station_hourly_prices(Path(args.prices), CHARGING_STATIONS)
     plugs = json.loads(args.plugs)
+    partial = resolve_partial_pricing(args.partial_pricing, plugs)
+    if args.directional_smoothing and args.smoothing != 'auto':
+        raise SystemExit('--directional-smoothing requires --smoothing auto')
     tick = time.monotonic()
     if config.CHARGE_START_COST != args.start_fee:
         raise RuntimeError('start fee was not applied before imports')
@@ -407,7 +400,10 @@ def main():
         seeds.extend(json.loads(Path(path).read_text()))
     result = run(net, args.out, target=args.target, fleet_cap=args.fleet_cap,
                  cg_seconds=args.cg_seconds, mip_seconds=args.mip_seconds, seeds=seeds,
-                 smoothing=args.smoothing, dive_seconds=args.dive_seconds, dive_theta=args.dive_theta)
+                 smoothing=args.smoothing, dive_seconds=args.dive_seconds, dive_theta=args.dive_theta,
+                 partial_pricing=partial, directional=args.directional_smoothing)
+    if partial is not None or args.directional_smoothing:
+        result['stabilization_settings'] = dict(partial_pricing=partial, directional=args.directional_smoothing)
     result.update(graph_seconds=graph_seconds, plugs=plugs, smoothing=args.smoothing, seed_routes=args.seed_routes,
                   capacity_alternatives=net.n_alternatives, capacity_window_keys=int(len(net.key_arrival)),
                   capacity_terminal_alternatives=int(len(net.t_src)), packed_arcs=int(net.n_arcs))
