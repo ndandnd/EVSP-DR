@@ -123,31 +123,79 @@ class DiveModesEndToEndTests(unittest.TestCase):
 
     def test_lds_strong_ricard_recover_where_simple_dives_into_infeasibility(self):
         trips = tuple(range(8))
+        runs = [('simple', 'simple', {}), ('lds', 'lds', {}), ('strong', 'strong', {}), ('ricard', 'ricard', {}),
+                # strong scored by a short CG per candidate, and strong only at depth 1 (theta rule below)
+                ('strong_cg', 'strong', dict(strong_cg_seconds=30.0)), ('strong_d1', 'strong', dict(strong_depth=1))]
         outcome = {}
-        for mode in ds.MODES:
+        for label, mode, opts in runs:
             with tempfile.TemporaryDirectory() as tmp:
                 res, out, read = run_case(lambda: multi_problem(4, 56.0, (0, 2)), tmp, fleet_cap=4,
-                                          dive_theta=0.5, dive_mode=mode)
-                outcome[mode] = (res, read('dive_selected_routes.json'), read('dive.json'))
+                                          dive_theta=0.5, dive_mode=mode, dive_options=opts)
+                outcome[label] = (res, read('dive_selected_routes.json'), read('dive.json'), read('summary.json'),
+                                  read('iterations.json'))
         simple = outcome['simple'][0]['dive']
         self.assertEqual(simple['state'], 'infeasible_artificials', simple)
-        lds_res, lds_sel, lds_log = outcome['lds']
+        lds_res, lds_sel, lds_log = outcome['lds'][:3]
         self.assertEqual(lds_res['dive']['state'], 'integral', lds_res['dive'])
         self.assertGreaterEqual(lds_res['dive']['backtracks'], 1)
         self.assertTrue(any(e['kind'] == 'backtrack' for e in lds_log))
-        for mode in ('lds', 'strong', 'ricard'):
-            res, sel, _log = outcome[mode]
-            self.assertEqual(res['dive']['state'], 'integral', (mode, res['dive']))
+        for label in ('lds', 'strong', 'ricard', 'strong_cg', 'strong_d1'):
+            res, sel = outcome[label][:2]
+            self.assertEqual(res['dive']['state'], 'integral', (label, res['dive']))
             check_selection(self, sel, trips, 4)
             # LP value of the cell is 4 buses + 27; the dive leaf must reach it here
             self.assertAlmostEqual(res['dive']['charging_cost'], 27.0, places=6)
             self.assertAlmostEqual(res['dive']['rmp_objective'], 4 * BUS_COST_KX + 27.0, places=4)
+            self.assertEqual(res['dive']['audit'], [])
             self.assertEqual(res['selected_plug_violations'], {})
         self.assertGreater(outcome['strong'][0]['dive']['strong_evaluations'], 0)
+        strong_lp = [e for e in outcome['strong'][2] if e['kind'] == 'strong_eval']
+        self.assertTrue(strong_lp and all(e['node_stop'] == 'lp_only' for e in strong_lp))
+        # --dive-strong-cg-seconds > 0: every candidate is scored after a CG, not a bare LP re-solve
+        strong_cg = [e for e in outcome['strong_cg'][2] if e['kind'] == 'strong_eval']
+        self.assertTrue(strong_cg and all(e['node_stop'] != 'lp_only' for e in strong_cg))
+        self.assertTrue(any(e['node_stop'] == 'pricing_certified' for e in strong_cg))
+        # --dive-strong-depth 1: strong evaluations at the root only, theta rule (with backtracking) below
+        d1 = outcome['strong_d1'][2]
+        self.assertEqual({e['depth'] for e in d1 if e['kind'] == 'strong_eval'}, {1})
+        self.assertEqual(outcome['strong_d1'][0]['dive']['strong_evaluations'], 3)
+        self.assertTrue(any(e['kind'] == 'node' and e['depth'] >= 3 for e in d1))
         # node statistics are recorded
         node = next(e for e in lds_log if e['kind'] == 'node')
         for key in ('depth', 'cg_iterations', 'seconds', 'node_stop', 'fixed', 'blocked_minutes'):
             self.assertIn(key, node)
+
+    def test_certificate_identical_across_modes_and_dive_rows_tagged(self):
+        """The exactness claim as a test: whatever the dive does, the CG certificate written to the
+        returned and on-disk summaries is the same for every mode, and the CG rows a non-simple dive
+        appends to iterations.json are tagged in_dive (their lagrangian_bound is a node value)."""
+        cert_keys = ('cg_stop', 'cg_pricing_certified', 'weighted_full_graph_capacity_lp_lower_bound',
+                     'certificate_tolerance', 'columns', 'columns_sha256', 'plug_rows_generated', 'last_iteration')
+        runs = [('simple', {}), ('lds', dict(explore=True, restarts=2)), ('strong', {}), ('ricard', dict(perturb=1e-4))]
+        seen = {}
+        for mode, opts in runs:
+            with tempfile.TemporaryDirectory() as tmp:
+                res, out, read = run_case(lambda: multi_problem(4, 56.0, (0, 2)), tmp, fleet_cap=4,
+                                          dive_theta=0.5, dive_mode=mode, dive_options=opts)
+                disk, iters = read('summary.json'), read('iterations.json')
+                cols = (out / 'columns.jsonl').read_text().splitlines()
+            cert = {k: _strip(res.get(k)) for k in cert_keys}
+            self.assertEqual({k: _strip(disk.get(k)) for k in cert_keys}, cert, mode)
+            # columns_sha256 is the hash of the certified prefix of columns.jsonl (the dive appends more)
+            prefix = ''.join(line + '\n' for line in cols[:res['columns']]).encode()
+            self.assertEqual(hashlib.sha256(prefix).hexdigest(), res['columns_sha256'], mode)
+            seen[mode] = cert
+            tags = [bool(h.get('in_dive')) for h in iters]
+            if mode == 'simple':
+                self.assertFalse(any(tags))  # bit-identical to 40c531a1: untouched
+                continue
+            first = tags.index(True)
+            self.assertTrue(all(tags[first:]), mode)
+            pre = [h for h in iters[:first] if 'min_reduced_cost' in h]
+            self.assertEqual(_strip(pre[-1]), cert['last_iteration'], mode)
+        self.assertTrue(seen['simple']['cg_pricing_certified'])
+        for mode in seen:
+            self.assertEqual(seen[mode], seen['simple'], mode)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -332,6 +380,38 @@ class SyntheticDiveTests(unittest.TestCase):
             # explore + restarts reach the integer optimum of the pool (r2 + r3 = 20)
             self.assertAlmostEqual(summary['dive']['charging_cost'], 20.0)
             self.assertEqual(model_state(ctx), before)
+
+    def test_deadline_inside_a_node_restores_root_state(self):
+        # two disjoint odd cycles: fixing a pair settles one cycle and leaves the other at 0.5, so the
+        # child node is fractional and the expired budget raises _Stop while the fixing is applied
+        pool = []
+        for a, b, c in ((0, 1, 2), (3, 4, 5)):
+            pool += [dict(name=f'p{u}{v}', trips=[u, v], cost=BUS_COST_KX + 1, capacity_occupancy=[])
+                     for u, v in ((a, b), (b, c), (a, c))]
+            pool += [dict(name=f's{t}', trips=[t], cost=BUS_COST_KX, capacity_occupancy=[]) for t in (a, b, c)]
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = synthetic_ctx(tmp, pool, 4, tuple(range(6)), {})
+            self.assertAlmostEqual(sum(v.X for v in ctx.variables), 3.0, places=6)
+            before = model_state(ctx)
+            diver = ds.Diver(ctx, mode='lds', seconds=30, theta=0.7, **dict(ds.DEFAULT_OPTIONS, perturb=1e-4))
+            inner = ctx.cg_loop
+            calls = []
+
+            def expiring(deadline, blocked, smoothing):
+                result = inner(deadline, blocked, smoothing)
+                calls.append(len(diver.fixed))
+                if len(calls) == 2:  # call 1 = perturbed root, call 2 = first child: budget runs out
+                    diver.deadline = 0.0
+                return result
+
+            ctx.cg_loop = expiring
+            summary = {}
+            self.assertIsNone(diver.run(summary))
+            self.assertEqual(calls, [0, 1])
+            self.assertEqual(summary['dive']['state'], 'time_limit', summary['dive'])
+            self.assertEqual((summary['dive']['nodes'], summary['dive']['backtracks']), (2, 0))
+            self.assertEqual(model_state(ctx), before)  # LB of the fixed pair and the perturbed rhs undone
+            self.assertEqual((diver.fixed, diver.blocked, diver.fleet_fixed), (set(), {}, None))
 
     def test_unknown_mode_or_option_rejected(self):
         with self.assertRaises(ValueError):

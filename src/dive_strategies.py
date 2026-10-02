@@ -436,6 +436,7 @@ class Diver:
     def run(self, summary):
         ctx = self.ctx
         tick = time.monotonic()
+        h_start = len(ctx.history)
         root = self.snapshot()
         trip_rhs = {t: r.RHS for t, r in ctx.trip_rows.items()}
         root_state, _xs, _frac, root_obj = self.lp_state()
@@ -494,10 +495,16 @@ class Diver:
             from config import BUS_COST_KX
             sel = [ctx.records[i] for i in self.incumbent]
             dive.update(buses=len(sel), charging_cost=sum(r['cost'] - BUS_COST_KX for r in sel),
-                        rmp_objective=self.incumbent_cost, fixed=len(sel), found_at=self.incumbent_found_at,
+                        rmp_objective=self.incumbent_cost, found_at=self.incumbent_found_at,
                         audit=audit_selection(ctx, self.incumbent))
             selected = set(self.incumbent)
             ctx.save(ctx.out / 'dive_selected_routes.json', sel)
+        # CG rows appended inside the dive price a node LP (fixings, blocked surcharges, equality fleet
+        # row, perturbed rhs): their lagrangian_bound is not a bound of the master LP.  Tag them.
+        for h in ctx.history[h_start:]:
+            h['in_dive'] = True
+        if len(ctx.history) > h_start:
+            ctx.save(ctx.out / 'iterations.json', ctx.history)
         ctx.save(ctx.out / 'dive.json', self.log)
         ctx.save(ctx.out / 'summary.json', summary)
         return selected
