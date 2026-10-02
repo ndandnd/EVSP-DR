@@ -148,6 +148,15 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 stop = 'cg_time_limit'
+                # Columns/rows added after the last solve leave .X undefined for callers (dive,
+                # integer pricing, MIP warm start): re-solve the LP once, with the same slack rules.
+                # (A warm re-solve of an unchanged model returns the same solution immediately.)
+                m.Params.TimeLimit = 300
+                m.optimize()
+                if phase == 'combined-cost' and m.Status in (gp.GRB.INFEASIBLE, gp.GRB.INF_OR_UNBD):
+                    for v in artificial:
+                        v.UB = gp.GRB.INFINITY
+                    m.optimize()
                 break
             m.Params.TimeLimit = remaining
             tick = time.monotonic()

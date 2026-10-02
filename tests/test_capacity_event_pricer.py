@@ -418,3 +418,23 @@ class CapacityPartitionTests(unittest.TestCase):
         self.assertEqual(res['selected_plug_violations'], {})
         if res.get('dive', {}).get('state') == 'integral':
             self.assertNotIn('problems', res['dive'].get('audit', {}) or {})
+
+
+class CapacityTimeLimitTests(unittest.TestCase):
+    def test_dive_survives_time_limit_right_after_column_additions(self):
+        """Smoke test for the time-limit path (fix: cg_loop re-solves before returning on a deadline).
+        The cluster crash ('Index out of range for attribute X' after a deadline right after column
+        additions) does not reproduce on this small fixture: its dives finish before any deadline."""
+        import tempfile
+        from run_capacity_terminal_cg import run
+        for dive_seconds in (0.001, 0.05, 0.3):
+            net = CapacityTerminalNetwork(contested_problem(), flat_prices(), plugs=PLUGS, **KW)
+            with tempfile.TemporaryDirectory() as tmp:
+                res = run(net, Path(tmp) / 'run', target=0.0, fleet_cap=2, cg_seconds=120, mip_seconds=10,
+                          dive_seconds=dive_seconds)
+            self.assertIn('dive', res)
+        for cg_seconds in (0.2, 0.5, 1.0):
+            net = CapacityTerminalNetwork(contested_problem(), flat_prices(), plugs=PLUGS, **KW)
+            with tempfile.TemporaryDirectory() as tmp:
+                run(net, Path(tmp) / 'run', target=0.0, fleet_cap=2, cg_seconds=cg_seconds, mip_seconds=10,
+                    dive_seconds=0.5)
