@@ -320,7 +320,7 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
         for i in fixed:
             variables[i].LB = 0.0
         save(out / 'summary.json', summary)
-    if mip_seconds <= 0:  # bound-only runs (run_optimistic_bound): no pool MIP
+    if mip_seconds is None:  # bound-only runs (run_optimistic_bound): no pool MIP
         summary['mip'] = 'skipped'
         save(out / 'summary.json', summary)
         m.dispose()

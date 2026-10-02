@@ -67,25 +67,45 @@ def _upper_bound(cons):
     return min(candidates, key=lambda c: c['value'])
 
 
+def _exact_certificate(summary):
+    """True when the CG certificate rests on EXACT pricing at the final true duals.
+
+    run_capacity_terminal_cg.cg_loop can stop 'pricing_certified_within_tolerance' after pricing only
+    at the Wentges-SMOOTHED point: if every smoothed column with true rc < -rc_eps is already in the
+    RMP, the stop fires although the true duals were never priced, and last_iteration.min_reduced_cost
+    is then not the global minimum (base 40c531a1, lines 194-247).  Plain 'pricing_certified' always
+    follows exact pricing (a non-empty smoothed batch has rc < -rc_eps), as does any stop without
+    smoothing or after a mispricing fallback.  Unknown smoothing counts as smoothing (conservative).
+    """
+    if not summary.get('cg_pricing_certified'):
+        return False
+    if summary.get('cg_stop') == 'pricing_certified':
+        return True
+    smoothing = summary.get('smoothing')
+    return smoothing == 0 or bool((summary.get('last_iteration') or {}).get('smoothing_mispriced'))
+
+
 def bound_report(conservative, optimistic, optimistic_iterations=None):
     """Optimistic LB vs conservative LP vs UB and the de Vos two-part gap split (combined objective)."""
-    if optimistic.get('cg_pricing_certified'):
+    if _exact_certificate(optimistic):
         lb = dict(source='certified_weighted_lp_bound',
                   value=float(optimistic['weighted_full_graph_capacity_lp_lower_bound']),
                   rmp_objective=float(optimistic['last_iteration']['rmp_objective']),
                   route_weight=optimistic['last_iteration'].get('route_weight'))
     else:
         best = _best_lagrangian(optimistic_iterations)
-        lb = dict(source='best_lagrangian_bound_uncertified_cg' if best is not None else None, value=best,
-                  cg_stop=optimistic.get('cg_stop'))
-    if conservative.get('cg_pricing_certified'):
+        lb = dict(source=None if best is None else
+                  'best_lagrangian_bound_tolerance_stop_at_smoothed_duals' if optimistic.get('cg_pricing_certified')
+                  else 'best_lagrangian_bound_uncertified_cg', value=best, cg_stop=optimistic.get('cg_stop'))
+    if _exact_certificate(conservative):
         last = conservative['last_iteration']
         lp = dict(source='certified_conservative_lp', value=float(last['rmp_objective']),
                   weighted_lower_bound=conservative.get('weighted_full_graph_capacity_lp_lower_bound'),
                   route_weight=last.get('route_weight'))
     else:
         lp = dict(source=None, value=None, cg_stop=conservative.get('cg_stop'),
-                  note='conservative LP not certified: split unavailable')
+                  rmp_objective_unverified=(conservative.get('last_iteration') or {}).get('rmp_objective'),
+                  note='conservative LP not certified (or tolerance stop at smoothed duals): split unavailable')
     ub = _upper_bound(conservative)
     split = dict(discretization_part=None, integer_part=None, total=None)
     if lb['value'] is not None and lp['value'] is not None:
@@ -185,7 +205,7 @@ def main():
                            batch_size=args.batch_size, smoothing=args.conservative_smoothing,
                            dive_seconds=args.dive_seconds, dive_theta=args.dive_theta)
         conservative.update(graph_seconds=graph_seconds, plugs=plugs, physics=physics, input_hashes=hashes,
-                            packed_arcs=int(net.n_arcs))
+                            packed_arcs=int(net.n_arcs), smoothing=args.conservative_smoothing)
         save(out / 'conservative' / 'summary.json', conservative)
         del net
         gc.collect()
@@ -201,10 +221,10 @@ def main():
     net = OptimisticCapacityNetwork(problem, prices, **graph_kw)
     graph_seconds = time.monotonic() - tick
     optimistic = run(net, out / 'optimistic', target=args.target, fleet_cap=args.fleet_cap,
-                     cg_seconds=args.optimistic_cg_seconds, mip_seconds=0, batch_size=args.batch_size,
+                     cg_seconds=args.optimistic_cg_seconds, mip_seconds=None, batch_size=args.batch_size,
                      smoothing=args.smoothing)
     optimistic.update(graph_seconds=graph_seconds, plugs=plugs, physics=physics, input_hashes=hashes,
-                      packed_arcs=int(net.n_arcs), capacity_alternatives=net.n_alternatives,
+                      packed_arcs=int(net.n_arcs), smoothing=args.smoothing, capacity_alternatives=net.n_alternatives,
                       capacity_window_keys=int(len(net.key_arrival)),
                       occupancy_rule=OCCUPANCY_RULE, proof_scope=PROOF_SCOPE,
                       graph='optimistic (de Vos dual network): ceil SOC, minimum landing energy, '

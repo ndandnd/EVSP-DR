@@ -135,8 +135,9 @@ exact old code path. A test checks this bit-identity against the base commit (Se
   * `occupancy = getattr(net, 'column_occupancy', record_occupancy)`, used in `add()` and `true_rc()`;
   * `audit = getattr(net, 'audit_column', None) or audit_energy`, which replaces physical replay for
     optimistic columns;
-  * `mip_seconds <= 0` skips the pool MIP. Default runs use 3600 and are unaffected. A
-    budget of 0 would otherwise still run a MIP, on columns that are not schedules.
+  * `mip_seconds=None` skips the pool MIP (the optimistic columns are not schedules). Any numeric
+    budget, including 0, runs the MIP exactly as before. (Review fix: the first version used
+    `mip_seconds <= 0`, which silently changed what a numeric 0 did in the conservative runner.)
 
 ### 4.4 Occupancy relaxation (strict midpoint)
 
@@ -227,6 +228,27 @@ uses the best `lagrangian_bound` from `iterations.json`. That is `L(pi)` at sign
 where rows not yet generated have dual 0 (any nonnegative multipliers are valid), and no dive
 surcharges are used in the optimistic run. The report labels this source.
 
+**Which stops count as certificates** (`_exact_certificate` in `run_optimistic_bound.py`). The
+weighted bound needs `min_rc` to be the minimum over *all* columns at the final true duals. The
+base `cg_loop` (40c531a1, `run_capacity_terminal_cg.py` lines 194-247) has one stop where that is
+not so. With Wentges smoothing on, it prices only the smoothed point unless that point misprices.
+If every smoothed column with true rc below `-rc_eps` is already in the RMP (LP reduced costs a
+hair below `-1e-6` within Gurobi's tolerance), it stops with `pricing_certified_within_tolerance`.
+The true duals were then never priced, and `last_iteration.min_reduced_cost` is the minimum of the
+smoothed batch only. The report therefore accepts a certificate only if one of these holds:
+
+* the stop is plain `pricing_certified`, which always follows exact pricing, because a non-empty
+  smoothed batch has `rc < -rc_eps` and cannot stop;
+* the run had `smoothing == 0`;
+* the last iteration was a mispricing fallback (`smoothing_mispriced`).
+
+Otherwise the optimistic side falls back to the best Lagrangian bound
+(`best_lagrangian_bound_tolerance_stop_at_smoothed_duals`). Each smoothed-point Lagrangian value
+is computed before the batch's rc are overwritten with true rc, so it is valid. The conservative
+side is reported as not certified (`rmp_objective_unverified`, split unavailable). A summary
+without a `smoothing` field counts as smoothed. `run_capacity_terminal_cg.py main()` writes the
+field, and this runner writes it for both of its own runs.
+
 ### Interpreting the split
 
 The **conservative LP is at least `z_C_LP`**. Every conservative column is a C-schedule that
@@ -270,13 +292,13 @@ required.
 | `--conservative-summary PATH` | `summary.json` of a finished `run_capacity_terminal_cg.py` run (recommended) |
 | `--run-conservative` | run the conservative CG, dive and MIP in this process first, then free that graph |
 | `--optimistic-cg-seconds` | CG budget for the optimistic graph (default 14400) |
-| `--smoothing` | Wentges alpha for the optimistic CG. The bound stays exact (mispricing fallback) |
+| `--smoothing` | Wentges alpha for the optimistic CG. The bound stays valid: mispricing fallback, and a tolerance stop at smoothed duals falls back to the Lagrangian bound (Section 5) |
 | `--cg-seconds --mip-seconds --dive-seconds --dive-theta --conservative-smoothing` | used only with `--run-conservative` |
 | `--data-dir --csv --prices --target --fleet-cap --plugs --charge-kw --battery-kwh --start-fee --non-strict-tariff --batch-size` | as in `run_capacity_terminal_cg.py`; they must match the conservative run |
 | `--allow-mismatch` | report even if target, fleet, plugs, physics or input hashes differ (otherwise exit) |
 
-`run_capacity_terminal_cg.run(..., mip_seconds=0)` now skips the pool MIP and writes
-`summary['mip'] = 'skipped'`.
+`run_capacity_terminal_cg.run(..., mip_seconds=None)` skips the pool MIP and writes
+`summary['mip'] = 'skipped'`. Numeric budgets behave exactly as at 40c531a1.
 
 Outputs:
 
@@ -313,7 +335,23 @@ Expectations and checks:
 
 * The optimistic graph has about the same number of arcs and alternatives as the conservative one
   (one extra zero-energy target per station visit), so expect a similar build time and similar
-  pricing seconds per call.
+  pricing seconds per call. Review measurement: the first 16 trips of `Practice_2bus.csv`, duck
+  tariff, 2.5 kWh grid, 350 kW, default plugs.
+
+  | graph | packed arcs | alternatives | units | window keys | terminal cap. alternatives | window cache | build | peak RSS |
+  |---|---|---|---|---|---|---|---|---|
+  | conservative | 578,454 | 432,221 | 312,918 | 13,809 | 8,742 | 44,043 | 10.6 s | 385 MB |
+  | optimistic | 584,090 | 434,325 | 317,796 | 13,612 | 24,395 | 43,649 | 10.5 s | 392 MB |
+
+  The per-arc and per-alternative arrays grow by about 1 %. Terminal capacitated alternatives
+  grow about 2.8x, but they live in a few flat arrays (about 40 bytes each), so tens of MB at
+  most even at k5 scale. So at k5
+  (8.7M arcs, 5.4M alternatives) expect the conservative footprint plus about 1-2 %. Use
+  `--conservative-summary` so that only one graph is resident.
+* If the cell was run with `--smoothing` and the conservative summary stops with
+  `pricing_certified_within_tolerance` without a mispricing fallback, the report marks the
+  conservative LP unverified (Section 5). Rerun that cell's CG with `--smoothing 0` (or simply
+  longer) if the split is needed.
 * Read `bound_report.json`:
   * `optimistic_lower_bound.source` must be `certified_weighted_lp_bound` for a clean bound.
   * Any `gap_split.warning` means the inputs differ or there is a bug.
@@ -331,16 +369,18 @@ instants. Plug occupancy is the true per-instant one.
 
 | test | checks |
 |---|---|
-| `HelperTests` | ceil and floor maps; strict-midpoint rule equals its definition and contains full cover; negative tariffs rejected |
+| `HelperTests` | ceil and floor maps; strict-midpoint rule equals its definition and contains full cover; negative tariffs rejected; a battery size that is not a multiple of `soc_step` is rejected (the top level must reach `g`, otherwise the start-of-day SOC breaks the node invariant) |
 | `test_vectorised_window_search_matches_scalar_and_dense_grid` | vectorised search equals the scalar candidate search and is never beaten by a dense 0.05-min start grid (the lower-semicontinuity claim) |
 | `test_capacity_pricing_matches_bruteforce_on_optimistic_graph` | packed capacity pricing equals brute force over every explicit optimistic path and dense window starts, for random duals |
 | `OptimisticRelaxationTests` (problem, contested, 2.5 kWh grid, 5 random instances) | **Lemma 1 at the pricing level**: min optimistic rc is at most min continuous rc for random sign-feasible duals |
+| `test_tight_randomized_instances_and_mutant` | added in review: the same pricing-level check on `tight_random_problem` (energies on, just above or just below grid points; deadheads 0, one step or 0.001 kWh), where the slack is often exactly 0. The real graph has no violation in 100 trials, and about 1,200 further seeded trials were clean during review. The `OverstatedLanding` mutant (+0.01 kWh per charge) is caught |
 | `test_check_discriminates_conservative_network` | the same check *fails* for the conservative graph, so it can detect an overstated graph |
 | `test_optimistic_lp_below_conservative_lp` | certified optimistic LB is at most the conservative LP on `problem()`, `contested_problem()` and contested with an energy target; strictly below on contested |
 | `test_optimistic_lp_below_continuous_bruteforce_lp` | optimistic LP is at most the enumerated continuous **LP** with exact instant rows (rows at midpoints between consecutive window endpoints) on contested, problem and 4 random instances |
+| `test_bound_is_tight_and_catches_an_overstated_landing_energy` | **discriminating test** (added in review): on `tight_problem()` the continuous LP (100004.0001) exceeds the bound (100004.0) by only 1e-4. The `OverstatedLanding` subclass, which overstates `E_opt` by 0.01 kWh, must violate LB <= continuous LP, and it does. The pricing-level relaxation check above lets this mutant through on contested, because its per-route slack is 0.1-0.7 |
 | `test_contested_continuous_schedule_is_cheaper_than_conservative` | fixture sanity: in continuous time both buses share plug A (2 x 12.5 min within 30 min); conservative LP > continuous LP >= optimistic LP |
 | `CostTieTests` | tie fixture (capacitated A vs PARX at equal tariffs): the optimistic pricer rebuilds the capacity-free action; the base conservative pricer's crash is recorded as `expectedFailure` (Section 10.1) |
-| `BoundReportTests` | report fields and split arithmetic; uncertified fallback to the best Lagrangian bound; compatibility check of the conservative summary (target, fleet, plugs, input hashes by file name, physics) |
+| `BoundReportTests` | report fields and split arithmetic; uncertified fallback to the best Lagrangian bound; a tolerance stop at smoothed duals is not accepted as a certificate on either side, while the same stop after exact pricing is; compatibility check of the conservative summary (target, fleet, plugs, input hashes by file name, physics) |
 | `ConservativeBitIdentityTests` | `git show 40c531a1` versions of the runner and pricer and the current ones give byte-identical `columns.jsonl`, `selected_routes.json`, iterations, dive log and summary (minus timings) on contested, with smoothing, dive and MIP |
 
 Run:
@@ -366,12 +406,21 @@ Local CLI smoke on real data structures: the first 8 trips of `data/Practice_2bu
   cost equal to the cheapest `E_opt` energy-minutes in the dwell (fractional knapsack) and a
   different occupancy argument.
 * **Prices.** Nonnegative and hourly piecewise constant. Negative prices raise `ValueError`.
+* **Grid.** `battery_kwh` must be a multiple of `soc_step` (240 / 2.5 in the campaign). Otherwise the
+  top level is below `g`, and the full start-of-day SOC cannot be represented. This raises
+  `ValueError` before any arcs are built.
 * **Start fee.** As in the conservative modules, `CHARGE_START_COST` is read at import. The runner
   imports `run_capacity_terminal_cg` first so that `--start-fee` applies.
 * **Slack of the relaxation.**
   * Ceil rounding accumulates along direct arcs.
   * Each charge undercounts by up to `(sigma_j - grid[L'-1]) + (a_hat - a)`.
   * Each window loses up to about one plug minute at each end (strict midpoint).
+  * Terminal charges are the loosest part. A visit that ends in level `P` buys only
+    `grid[P-1] - a_hat` but is credited `grid[P] - out`, which is up to one grid step of free return
+    energy per route. A tighter valid variant would credit `a_hat + E - out` for a continuous `E`.
+    The LP can mix the two neighbouring full-step options, but the occupancy then has to be
+    dominated by a convex combination of windows rather than by a single window, so Lemma 1 would
+    need re-proving. Not implemented.
   * The discretization part therefore also contains the relaxation's own slack. On the 2.5 kWh
     fixture grid (soc_step 2.5) the pricing-level slack observed in the tests is about 0.1-0.7
     cost units per route; the conservative graph's excess over the continuous rc is about
@@ -415,3 +464,18 @@ One-line fix: `keep = [... if cap and c <= floor + 1e-12]`. `_action_for` alread
 the floor (`not seg[j] < floor - 1e-12`). The subclass here applies that fix.
 `tests/test_optimistic_event_pricer.py::CostTieTests::test_base_conservative_pricer_tie_bug` is an
 `expectedFailure` that documents the bug. Remove the decorator when the base is fixed.
+
+### 10.2 Base-code certificate gap with smoothing (runner, not changed here)
+
+Found in review. In `run_capacity_terminal_cg.cg_loop` (40c531a1, lines 194-247), the smoothed
+branch prices only the Wentges point. It falls back to the true duals only when no smoothed column
+has true `rc < -rc_eps`. If the surviving columns are all already in the RMP, the `not added`
+branch can certify `pricing_certified_within_tolerance` with `min_rc` taken from that smoothed
+batch. The true duals were never priced. In that case `weighted_full_graph_capacity_lp_lower_bound`
+and the claim "LP certified" are not proven, for the conservative runs as well. This needs LP
+reduced costs a hair below `-1e-6` (Gurobi tolerance), so it should be rare.
+
+* The fix belongs in the runner. In the `not added` branch, when the batch did not come from the
+  true duals, price the true duals before certifying.
+* It is left to the lead because sibling branches rewrite this section.
+* `run_optimistic_bound.bound_report` already refuses such stops (Section 5).

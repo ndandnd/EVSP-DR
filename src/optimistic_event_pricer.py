@@ -105,6 +105,11 @@ class OptimisticArcsMixin:
         for station, curve in station_prices.items():
             if curve and min(float(v) for v in curve.values()) < 0:
                 raise ValueError(f'optimistic bound requires nonnegative tariffs (station {station})')
+        # node levels are SOC UPPER bounds: the top level must reach the battery size, else ceil_level
+        # clamps below g and the start-of-day SOC is not representable (same grid formula as the base)
+        g, step = float(kwargs['g_kwh']), float(kwargs['soc_step'])
+        if round(int(g / step) * step, 9) < g - LEVEL_TOL:
+            raise ValueError(f'optimistic bound requires battery_kwh {g} to be a multiple of soc_step {step}')
         super().__init__(problem, station_prices, *args, **kwargs)
 
     # ------------------------------------------------------------------ arithmetic

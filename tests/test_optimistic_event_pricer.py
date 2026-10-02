@@ -237,7 +237,7 @@ def curves_of(price_map):
     return {base_station_name(k): v for k, v in price_map.items()}
 
 
-def run_cg(net, *, target, fleet_cap, mip_seconds=0, smoothing=0.0, dive_seconds=0.0):
+def run_cg(net, *, target, fleet_cap, mip_seconds=None, smoothing=0.0, dive_seconds=0.0):
     from run_capacity_terminal_cg import run
     with tempfile.TemporaryDirectory() as tmp:
         res = run(net, Path(tmp) / 'run', target=target, fleet_cap=fleet_cap, cg_seconds=300,
@@ -274,6 +274,43 @@ def random_problem(rng):
     pb = {h: rng.choice([0.05, 0.1, 0.2]) for h in range(27)}
     price_map = {s.rsplit('_', 1)[0]: (pa if s == A else pb) for s in STATIONS}
     return prob, price_map
+
+
+def tight_random_problem(rng, step):
+    """Like random_problem, but trip energies sit on, just above or just below a grid point and
+    deadheads are 0, one grid step or 0.001 kWh, so the optimistic slack is often exactly zero."""
+    trips = tuple(range(rng.randint(2, 4)))
+    start, end, energy = {}, {}, {}
+    t = 5.0
+    for i in trips:
+        start[i] = t + rng.choice([0.0, 0.5, 5.0])
+        end[i] = start[i] + rng.choice([10.0, 20.0])
+        energy[i] = step * rng.randint(1, 5) + rng.choice([0.0, 0.001, step - 0.001])
+        t = end[i] + rng.choice([8.0, 12.5, 25.0, 40.0])
+    stations = (A, B) if rng.random() < 0.5 else (A,)
+
+    def dh():
+        return rng.choice([0.0, 0.0, step, 0.001])
+    adj = {DEPOT: [(i, 0.0, dh(), 'depot_trip') for i in trips]}
+    for i in trips:
+        adj[i] = [(DEPOT, 0.0, dh(), 'trip_depot')]
+        adj[i] += [(j, 0.0, dh(), 'trip_trip') for j in trips if j > i and rng.random() < 0.6]
+        adj[i] += [(s, rng.choice([0.0, 1.0]), dh(), 'trip_station') for s in stations]
+    for s in stations:
+        adj[s] = [(j, rng.choice([0.0, 1.0]), dh(), 'station_trip') for j in trips]
+        adj[s].append((DEPOT, 0.0, dh(), 'station_depot'))
+    prob = SimpleNamespace(trips=trips, start_min=start, end_min=end, trip_energy=energy, adjacency=adj)
+    pa = {h: rng.choice([0.05, 0.1, 0.3]) for h in range(27)}
+    pb = {h: rng.choice([0.05, 0.1, 0.2]) for h in range(27)}
+    return prob, {s.rsplit('_', 1)[0]: (pa if s == A else pb) for s in STATIONS}
+
+
+class OverstatedLanding(OptimisticCapacityNetwork):
+    """Mutant for discrimination tests: every positive optimistic charge buys 0.01 kWh too much."""
+
+    def _opt_energy(self, a_hat, level, outbound_kwh, terminal):
+        energy = super()._opt_energy(a_hat, level, outbound_kwh, terminal)
+        return energy + 0.01 if energy > 0 else energy
 
 
 # ---------------------------------------------------------------------------------------------
@@ -313,6 +350,11 @@ class HelperTests(unittest.TestCase):
         bad[BA] = dict(bad[BA]); bad[BA][3] = -0.01
         with self.assertRaises(ValueError):
             OptimisticCapacityNetwork(problem(), bad, plugs=PLUGS, **KW)
+
+    def test_battery_not_on_the_grid_rejected(self):
+        # 240 kWh on a 70 kWh grid tops out at 210: the full start-of-day SOC would not be representable
+        with self.assertRaises(ValueError):
+            OptimisticCapacityNetwork(problem(), prices(), plugs=PLUGS, **dict(KW, soc_step=70))
 
 
 class OptimisticPricingExactnessTests(unittest.TestCase):
@@ -482,8 +524,73 @@ class OptimisticRelaxationTests(unittest.TestCase):
             self._check(prob, price_map, PLUGS, kw, rng, 2, e_step=10.0, t_step=2.0, label=f'random {case}',
                         max_visits=2)
 
+    def _tight_violations(self, cls, seed, cases):
+        """Pricing-level Lemma 1 on tight_random_problem; returns the number of violated trials."""
+        violations = 0
+        for case in range(cases):
+            rng = random.Random(seed * 7919 + case)
+            step = rng.choice([30.0, 40.0, 60.0])
+            prob, price_map = tight_random_problem(rng, step)
+            kw = dict(KW, soc_step=step, charge_kw=rng.choice([120.0, 240.0]))
+            net = cls(prob, price_map, plugs=PLUGS, **kw)
+            for _trial in range(2):
+                duals = {}
+                for station in (BA, BB):
+                    for _ in range(rng.randint(0, 20)):
+                        m = rng.randint(0, 200)
+                        duals[(station, m)] = duals.get((station, m), 0.0) + rng.choice([0.2, 1.0, 5.0, 30.0])
+                cols = continuous_columns(prob, curves_of(price_map), g=kw['g_kwh'], kw=kw['charge_kw'], reserve=0,
+                                          e_step=step, t_step=0.5, extra_instants=sorted({m + .5 for _s, m in duals}),
+                                          cap_duals=duals, max_visits=2)
+                if not cols:
+                    continue
+                alpha = {t: BUS_COST_KX / 2 + rng.uniform(-5, 40) for t in prob.trips}
+                beta, gamma = rng.choice([0.0, 0.02, 0.2, 1.0]), rng.choice([0.0, -3.0])
+                got = net.capacity_terminal_batch(alpha, duals, terminal_dual=beta, route_dual=gamma)
+                want = continuous_min_rc(cols, alpha, beta, gamma, duals)
+                violations += (not got) or got[0]['rc'] > want + 1e-6
+        return violations
+
+    def test_tight_randomized_instances_and_mutant(self):
+        """Grid-aligned energies leave (often exactly) zero slack, so this check is sharp: the real graph
+        never violates it, the 0.01 kWh OverstatedLanding mutant does (found at seed 3 in review;
+        about 1,200 further seeded trials of the real graph were clean)."""
+        self.assertEqual(self._tight_violations(OptimisticCapacityNetwork, 3, 50), 0)
+        self.assertGreater(self._tight_violations(OverstatedLanding, 3, 50), 0)
+
+
+def tight_problem():
+    """One duty depot -> 0 -> A -> 1 -> depot, zero deadheads, flat 0.1 tariff, 30 kWh grid.  The bus
+    reaches A with exactly a = a_hat = 50 kWh and needs 90.001 kWh for trip 1: the continuous optimum
+    charges 40.001 kWh, the optimistic landing energy is E_opt(4) = grid[3] - a_hat = 40 kWh, so the
+    bound is tight to 1e-4 and an overstated optimistic graph shows up immediately."""
+    adj = {DEPOT: [(0, 0.0, 0.0, 'depot_trip')],
+           0: [(A, 0.0, 0.0, 'trip_station'), (DEPOT, 0.0, 0.0, 'trip_depot')],
+           1: [(DEPOT, 0.0, 0.0, 'trip_depot')],
+           A: [(1, 0.0, 0.0, 'station_trip'), (DEPOT, 0.0, 0.0, 'station_depot')]}
+    return SimpleNamespace(trips=(0, 1), start_min={0: 0.0, 1: 21.0}, end_min={0: 10.0, 1: 30.0},
+                           trip_energy={0: 190.0, 1: 90.001}, adjacency=adj)
+
 
 class OptimisticBoundTests(unittest.TestCase):
+    def _tight_gap(self, cls):
+        cols = continuous_columns(tight_problem(), curves_of(same_prices()), g=240, kw=240, reserve=0,
+                                  e_step=5.0, t_step=1.0)
+        ref = continuous_lp(cols, (0, 1), PLUGS, target=0.0, fleet_cap=1)
+        opt = run_cg(cls(tight_problem(), same_prices(), plugs=PLUGS, **KW), target=0.0, fleet_cap=1)
+        self.assertTrue(ref.success)
+        self.assertTrue(opt['cg_pricing_certified'], opt['cg_stop'])
+        return ref.fun - opt['weighted_full_graph_capacity_lp_lower_bound']
+
+    def test_bound_is_tight_and_catches_an_overstated_landing_energy(self):
+        """The other validity tests leave 0.1-0.7 cost units of slack per route, which would hide a
+        slightly overstated graph.  Here the continuous LP (100004.0001) exceeds the bound (100004.0)
+        by 1e-4 only; overstating E_opt by 0.01 kWh (cost 1e-3) must break LB <= continuous LP."""
+        gap = self._tight_gap(OptimisticCapacityNetwork)
+        self.assertGreaterEqual(gap, -1e-6)
+        self.assertLessEqual(gap, 2e-4)
+        self.assertLess(self._tight_gap(OverstatedLanding), -1e-6)
+
     def test_optimistic_lp_below_conservative_lp(self):
         for name, prob, price_map, target, cap in [
                 ('problem', problem, prices, 0.0, 2), ('contested', contested_problem, flat_prices, 0.0, 2),
@@ -548,7 +655,7 @@ class BoundReportTests(unittest.TestCase):
             cons = run(CapacityTerminalNetwork(contested_problem(), flat_prices(), plugs=PLUGS, **KW),
                        Path(tmp) / 'cons', target=0.0, fleet_cap=2, cg_seconds=120, mip_seconds=20)
             opt = run(OptimisticCapacityNetwork(contested_problem(), flat_prices(), plugs=PLUGS, **KW),
-                      Path(tmp) / 'opt', target=0.0, fleet_cap=2, cg_seconds=120, mip_seconds=0)
+                      Path(tmp) / 'opt', target=0.0, fleet_cap=2, cg_seconds=120, mip_seconds=None)
             iters = json.loads((Path(tmp) / 'opt' / 'iterations.json').read_text())
         rep = bound_report(cons, opt, iters)
         self.assertEqual(rep['optimistic_lower_bound']['source'], 'certified_weighted_lp_bound')
@@ -580,13 +687,43 @@ class BoundReportTests(unittest.TestCase):
         opt = dict(cg_pricing_certified=False, last_iteration=dict(rmp_objective=10.0))
         iters = [dict(phase='combined-cost', lagrangian_bound=3.0), dict(phase='combined-cost', lagrangian_bound=5.0),
                  dict(phase='artificial-elimination')]
-        cons = dict(cg_pricing_certified=True, last_iteration=dict(rmp_objective=8.0, min_reduced_cost=0.0),
+        cons = dict(cg_pricing_certified=True, cg_stop='pricing_certified',
+                    last_iteration=dict(rmp_objective=8.0, min_reduced_cost=0.0),
                     weighted_full_graph_capacity_lp_lower_bound=8.0,
                     charging_stage=dict(cost=1.0, fleet=1), selected_plug_violations={})
         rep = bound_report(cons, opt, iters)
         self.assertEqual(rep['optimistic_lower_bound']['source'], 'best_lagrangian_bound_uncertified_cg')
         self.assertEqual(rep['optimistic_lower_bound']['value'], 5.0)
         self.assertEqual(rep['upper_bound']['value'], BUS_COST_KX + 1.0)
+        self.assertEqual(rep['conservative_lp']['value'], 8.0)
+
+    def test_tolerance_stop_at_smoothed_duals_is_not_a_certificate(self):
+        """cg_loop may stop 'pricing_certified_within_tolerance' after pricing only the SMOOTHED point
+        (every smoothed column with true rc < -rc_eps already in the RMP): its min_reduced_cost is then
+        not the global minimum, so the weighted bound must not be reported (best Lagrangian instead)."""
+        from run_optimistic_bound import bound_report
+        last = dict(rmp_objective=10.0, min_reduced_cost=-2e-6, smoothing_mispriced=False, route_weight=1.0)
+        opt = dict(cg_pricing_certified=True, cg_stop='pricing_certified_within_tolerance', smoothing=0.5,
+                   weighted_full_graph_capacity_lp_lower_bound=10.0, last_iteration=last)
+        cons = dict(opt, last_iteration=dict(last, rmp_objective=12.0), charging_stage=dict(cost=1.0, fleet=1),
+                    selected_plug_violations={})
+        iters = [dict(phase='combined-cost', lagrangian_bound=7.0)]
+        rep = bound_report(cons, opt, iters)
+        self.assertEqual(rep['optimistic_lower_bound']['source'],
+                         'best_lagrangian_bound_tolerance_stop_at_smoothed_duals')
+        self.assertEqual(rep['optimistic_lower_bound']['value'], 7.0)
+        self.assertIsNone(rep['conservative_lp']['value'])
+        self.assertEqual(rep['conservative_lp']['rmp_objective_unverified'], 12.0)
+        self.assertIsNone(rep['gap_split']['discretization_part'])
+        # the same stop after EXACT pricing (no smoothing, or the mispricing fallback) is a certificate
+        for change in (dict(smoothing=0.0), dict(last_iteration=dict(last, smoothing_mispriced=True))):
+            rep = bound_report(dict(cons, **change), dict(opt, **change), iters)
+            self.assertEqual(rep['optimistic_lower_bound']['source'], 'certified_weighted_lp_bound')
+            self.assertEqual(rep['conservative_lp']['source'], 'certified_conservative_lp')
+        # plain 'pricing_certified' always follows exact pricing, smoothing or not
+        exact = dict(cg_stop='pricing_certified')
+        rep = bound_report(dict(cons, **exact), dict(opt, **exact), iters)
+        self.assertEqual(rep['optimistic_lower_bound']['value'], 10.0)
 
 
 class ConservativeBitIdentityTests(unittest.TestCase):
