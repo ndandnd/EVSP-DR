@@ -44,7 +44,8 @@ DEFAULT_PLUGS = {'2190L': 1, '4808': 1, '7880C': 1, 'JON_A': 1, '3127L': 2, 'PAR
 
 def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, seeds=(),
         max_iters=100000, rc_eps=1e-6, viol_tol=1e-6, smoothing=0.0, dive_seconds=0.0, dive_theta=0.7,
-        partial_pricing=None, directional=False, dive_mode='simple', dive_options=None):
+        partial_pricing=None, directional=False, dive_mode='simple', dive_options=None,
+        integer_pricing_seconds=0.0, integer_pricing_options=None):
     # smoothing: 0 = off, alpha in (0, 1) = fixed Wentges, 'auto' = Pessoa et al. self-adjusting (stabilization.py)
     # partial_pricing: None = add every negative column of the batch, N = stop after N new columns
     if directional and smoothing != 'auto':
@@ -260,6 +261,21 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
                           cg_loop=cg_loop, history=history, out=out, started=started, save=save)
         dive_start = run_dive(ctx, summary, mode=dive_mode, seconds=dive_seconds, theta=dive_theta,
                               options=dive_options)
+    if integer_pricing_seconds > 0 and phase == 'combined-cost':
+        # HEURISTIC integer-aware CG (IPColGen adaptation, src/integer_pricing.py): adds repair
+        # columns to the pool and returns a plug-feasible selection used only as a MIP start.
+        # The LP certificate fields above are final and are not touched.
+        from types import SimpleNamespace
+        from integer_pricing import integer_pricing
+        ctx = SimpleNamespace(m=m, net=net, records=records, add=add, add_rows=add_rows, violated=violated,
+                              rows=rows, energy_row=energy_row, fleet_row=fleet_row, cap_rows=cap_rows,
+                              artificial=artificial, plugs=plugs, target=target, fleet_cap=fleet_cap, out=out)
+        ip = integer_pricing(ctx, integer_pricing_seconds, start=sorted(dive_start) if dive_start else None,
+                             **(integer_pricing_options or {}))
+        summary['integer_pricing'] = dict(ip['summary'], columns_sha256_after=sha(out / 'columns.jsonl'))
+        if ip['incumbent'] is not None:
+            dive_start = set(ip['incumbent'])
+        save(out / 'summary.json', summary)
     # MIP: every plug row whose column total could exceed its plug count.
     add_rows([k for k, items in incidence.items()
               if k not in cap_rows and sum(c for _v, c in items) > plugs[k[0]]])
@@ -348,6 +364,14 @@ def main():
     p.add_argument('--dive-explore', action='store_true',
                    help='LDS: keep exploring after the first integer leaf (prune by incumbent)')
     p.add_argument('--dive-seed', type=int, default=0, help='seed for restarts / perturbation')
+    p.add_argument('--integer-pricing-seconds', type=float, default=0.0,
+                   help='HEURISTIC IPColGen-style repair/improvement LNS before the pool MIP (0 = off)')
+    p.add_argument('--integer-pricing-gamma', type=float, default=0.9, help='complementarity weight on LP duals')
+    p.add_argument('--integer-pricing-beta0', type=float, default=0.5,
+                   help='initial dynamic penalty, relative to the mean trip dual / plug-minute price scale')
+    p.add_argument('--integer-pricing-rep-seconds', type=float, default=10.0, help='time cap per [REP] MIP')
+    p.add_argument('--integer-pricing-rep-columns', choices=['pool', 'repair'], default='pool',
+                   help='[REP] over Theorem-1-admissible pool columns (default) or repair columns only (paper)')
     p.add_argument('--charge-kw', type=float, default=350.0)
     p.add_argument('--battery-kwh', type=float, default=240.0)
     p.add_argument('--start-fee', type=float, default=0.0, help='per-charge start fee (chains used 5)')
@@ -386,7 +410,11 @@ def main():
                  cg_seconds=args.cg_seconds, mip_seconds=args.mip_seconds, seeds=seeds,
                  smoothing=args.smoothing, dive_seconds=args.dive_seconds, dive_theta=args.dive_theta,
                  partial_pricing=partial, directional=args.directional_smoothing,
-                 dive_mode=args.dive_mode, dive_options=dive_options)
+                 dive_mode=args.dive_mode, dive_options=dive_options,
+                 integer_pricing_seconds=args.integer_pricing_seconds,
+                 integer_pricing_options=dict(gamma=args.integer_pricing_gamma, beta0=args.integer_pricing_beta0,
+                                              rep_seconds=args.integer_pricing_rep_seconds,
+                                              rep_columns=args.integer_pricing_rep_columns))
     if partial is not None or args.directional_smoothing:
         result['stabilization_settings'] = dict(partial_pricing=partial, directional=args.directional_smoothing)
     result.update(graph_seconds=graph_seconds, plugs=plugs, smoothing=args.smoothing, seed_routes=args.seed_routes,
@@ -402,6 +430,10 @@ def main():
     result['dive_settings'] = dict(seconds=args.dive_seconds, theta=args.dive_theta)
     if args.dive_mode != 'simple':
         result['dive_settings'].update(mode=args.dive_mode, **dive_options)
+    if args.integer_pricing_seconds > 0:
+        result['integer_pricing_settings'] = dict(
+            seconds=args.integer_pricing_seconds, gamma=args.integer_pricing_gamma, beta0=args.integer_pricing_beta0,
+            rep_seconds=args.integer_pricing_rep_seconds, rep_columns=args.integer_pricing_rep_columns)
     selected = (Path(args.out) / 'selected_routes.json').is_file()
     result['selection_state'] = 'selected' if selected else 'no_selection'
     save(Path(args.out) / 'summary.json', result)
