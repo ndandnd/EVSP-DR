@@ -211,10 +211,10 @@ class CapacityTerminalNetwork(TerminalEnergyNetwork):
             dense.setdefault(station, np.zeros(H, dtype=np.float64))[int(minute)] += lam
         return {s: (np.concatenate([[0.0], np.cumsum(lam)]), np.flatnonzero(lam > 0)) for s, lam in dense.items()}
 
-    def _window_search(self, station, keys, index):
+    def _window_search(self, station, keys, index, *, real_cost=True):
         """Vectorised exact best window for the given keys of one station: (cost, start) arrays."""
         P = self.charge_kw
-        prem = float(charge_cost_premium)
+        prem = float(charge_cost_premium) if real_cost else 0.0
         prefix, active = index.get(station, (None, np.zeros(0, dtype=np.int64)))
         hours = 60.0 * np.arange(int(math.ceil(H / 60.0)) + 1, dtype=np.float64)
         act = active.astype(np.float64)
@@ -286,13 +286,23 @@ class CapacityTerminalNetwork(TerminalEnergyNetwork):
             hits.append(ids[hi > lo])
         return np.concatenate(hits) if hits else np.zeros(0, dtype=np.int64)
 
-    def capacity_costs(self, cap_duals):
-        """Per-call packed arc costs plus the state needed to rebuild re-costed actions."""
+    def capacity_costs(self, cap_duals, *, objective='combined-cost'):
+        """Per-call pricing costs and reconstruction state; records always retain physical cost.
+
+        Phase I zeros bus/energy/session costs but still minimizes plug surcharges. Existing
+        pruning stays valid: a free parallel arc has the same next state and zero resource
+        cost, while without a free floor all capped alternatives were retained. Terminal
+        free dominance retains an option with at least as much energy (energy dual >= 0).
+        """
+        real_cost = objective != 'artificial-elimination'
         index = self._dual_index(cap_duals)
-        costs = np.array(self._arc_costs_np, copy=True)
+        costs = np.array(self._arc_costs_np, copy=True) if real_cost else np.zeros_like(self._arc_costs_np)
+        floor = self.u_floor if real_cost else np.where(np.isfinite(self.u_floor), 0.0, np.inf)
+        base = self.a_base if real_cost else np.zeros_like(self.a_base)
+        fee = CHARGE_START_COST if real_cost else 0.0
         key_cost = np.full(len(self.key_arrival), np.nan)
         key_start = np.full(len(self.key_arrival), np.nan)
-        state = dict(index=index, key_cost=key_cost, key_start=key_start, touched=set())
+        state = dict(index=index, key_cost=key_cost, key_start=key_start, touched=set(), floor=floor)
         if not index:
             self.last_stats = dict(active_minutes=0, affected_keys=0)
             return costs, state
@@ -301,17 +311,17 @@ class CapacityTerminalNetwork(TerminalEnergyNetwork):
             ids = affected[self.key_station[affected] == self.station_names.index(station)] \
                 if station in self.station_names else np.zeros(0, dtype=np.int64)
             if len(ids):
-                c, s = self._window_search(station, ids, index)
-                key_cost[ids] = CHARGE_START_COST + c
+                c, s = self._window_search(station, ids, index, real_cost=real_cost)
+                key_cost[ids] = fee + c
                 key_start[ids] = s
         if len(self.a_key):
             hit = ~np.isnan(key_cost[self.a_key])
             if hit.any():
-                alt_cost = np.where(hit, key_cost[self.a_key], self.a_base)
+                alt_cost = np.where(hit, key_cost[self.a_key], base)
                 unit_hit = np.maximum.reduceat(hit.astype(np.int8), self.u_start) > 0
                 seg_min = np.minimum.reduceat(alt_cost, self.u_start)
                 units = np.flatnonzero(unit_hit)
-                costs[self.u_arc[units]] = np.minimum(self.u_floor[units], seg_min[units])
+                costs[self.u_arc[units]] = np.minimum(floor[units], seg_min[units])
                 state['touched'] = set(self.u_arc[units].tolist())
                 state['alt_cost'] = alt_cost
         self.last_stats = dict(active_minutes=int(sum(len(v[1]) for v in index.values())),
@@ -387,7 +397,7 @@ class CapacityTerminalNetwork(TerminalEnergyNetwork):
         hi = int(self.u_start[unit + 1]) if unit + 1 < len(self.u_start) else len(self.a_key)
         seg = state['alt_cost'][lo:hi]
         j = int(np.argmin(seg))
-        if not seg[j] < self.u_floor[unit] - 1e-12:  # a capacity-free alternative wins
+        if not seg[j] < state['floor'][unit] - 1e-12:  # a capacity-free alternative wins
             recipe = int(self.u_recipe[unit])
             if recipe == 0:
                 kind, trip, _level = self.node_meta[source]
@@ -417,18 +427,20 @@ class CapacityTerminalNetwork(TerminalEnergyNetwork):
 
     def capacity_terminal_batch(self, trip_duals, cap_duals, *, terminal_dual=0.0, route_dual=0.0,
                                 objective='combined-cost', limit=30):
-        if objective not in {'combined-cost', 'charging-cost'}:
-            raise ValueError('capacity pricing supports combined-cost and charging-cost objectives')
+        if objective not in {'combined-cost', 'charging-cost', 'artificial-elimination'}:
+            raise ValueError('unsupported capacity pricing objective')
+        real_cost = objective != 'artificial-elimination'
         if terminal_dual < -1e-8:
             raise ValueError('Return-energy >= row requires nonnegative dual')
         dense = [float(trip_duals.get(t, 0.0)) for t in self.problem.trips]
-        costs, state = self.capacity_costs(cap_duals)
+        costs, state = self.capacity_costs(cap_duals, objective=objective)
         values, parent = self._shortest_path(dense, costs, objective=objective, route_dual=route_dual)
         candidates = []
         for source, options in self.terminal_options.items():
             if np.isfinite(values[source]):
                 for cost, energy, action in options:
-                    candidates.append((float(values[source]) + cost - terminal_dual * energy, source, energy, action))
+                    candidates.append((float(values[source]) + (cost if real_cost else 0.0)
+                                       - terminal_dual * energy, source, energy, action))
         if len(self.t_src):
             # capacitated terminal alternatives: re-cost affected keys (window search shares the memo)
             need = np.flatnonzero(np.isfinite(values[self.t_src]))
@@ -444,11 +456,11 @@ class CapacityTerminalNetwork(TerminalEnergyNetwork):
                     hi = np.searchsorted(active, self.key_latest[ids] - TOL, side='left')
                     ids = ids[hi > lo]
                     if len(ids):
-                        c, s = self._window_search(station, ids, state['index'])
-                        state['key_cost'][ids] = CHARGE_START_COST + c
+                        c, s = self._window_search(station, ids, state['index'], real_cost=real_cost)
+                        state['key_cost'][ids] = (CHARGE_START_COST if real_cost else 0.0) + c
                         state['key_start'][ids] = s
             kc = state['key_cost'][tk]
-            tcost = np.where(np.isnan(kc), self.t_base[need], kc)
+            tcost = np.where(np.isnan(kc), self.t_base[need] if real_cost else 0.0, kc)
             rc = values[self.t_src[need]] + tcost - terminal_dual * self.t_energy[need]
             order = np.argsort(rc)[:max(limit * 4, limit)]
             for o in order.tolist():
@@ -489,7 +501,8 @@ class CapacityTerminalNetwork(TerminalEnergyNetwork):
             seen.add(key)
             occ = getattr(self, 'column_occupancy', record_occupancy)(record)  # subclass hook
             surcharge = sum(cap_duals.get((s, m), 0.0) * k for (s, m), k in occ.items())
-            objective_cost = record['cost'] if objective == 'combined-cost' else record['cost'] - BUS_COST_KX
+            objective_cost = (record['cost'] if objective == 'combined-cost' else
+                              record['cost'] - BUS_COST_KX if objective == 'charging-cost' else 0.0)
             recomputed = (objective_cost - sum(trip_duals.get(t, 0) for t in record['trips'])
                           - terminal_dual * energy - route_dual + surcharge)
             if not math.isclose(rc, recomputed, abs_tol=2e-5, rel_tol=1e-9):

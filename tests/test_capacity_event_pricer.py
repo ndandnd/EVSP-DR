@@ -455,9 +455,12 @@ class CapacityTimeLimitTests(unittest.TestCase):
                 price = net.capacity_terminal_batch
 
                 def jumping(*args, **kwargs):
-                    clock['calls'] += 1
-                    if clock['calls'] == k:
-                        clock['offset'] += 1e6
+                    # Capacity pricing also runs in phase I now. This regression
+                    # specifically expires after phase-II column additions.
+                    if kwargs.get('objective') != 'artificial-elimination':
+                        clock['calls'] += 1
+                        if clock['calls'] == k:
+                            clock['offset'] += 1e6
                     return price(*args, **kwargs)
                 net.capacity_terminal_batch = jumping
                 with tempfile.TemporaryDirectory() as tmp, mock.patch.object(driver, 'time', fake):

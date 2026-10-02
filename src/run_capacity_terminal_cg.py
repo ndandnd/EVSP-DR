@@ -212,10 +212,15 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
                                                            deadline=deadline)
                 pricing_stats = dict(net.last_stats, **info)
             else:
-                cap_duals = {}
-                pricing_stats = {}
-                batch = net.terminal_batch(duals, terminal_dual=energy_row.Pi, route_dual=fleet_row.Pi,
-                                           objective=phase, limit=batch_size)
+                cap_duals = {k: -row.Pi for k, row in cap_rows.items() if row.Pi < -1e-12}
+                batch = net.capacity_terminal_batch(duals, {**cap_duals, **blocked},
+                                                    terminal_dual=energy_row.Pi, route_dual=fleet_row.Pi,
+                                                    objective=phase, limit=batch_size)
+                pricing_stats = dict(net.last_stats) if cap_duals or blocked else {}
+                # Match the historical phase-I record serialization: add() audits
+                # physical provenance before appending recomputed plug occupancy.
+                for item in batch:
+                    item['record'].pop('capacity_occupancy', None)
             pricing_s += time.monotonic() - tick
             min_rc = batch[0]['rc'] if batch else None
             history.append(dict(iteration=iteration, phase=phase, elapsed_s=time.monotonic() - started,

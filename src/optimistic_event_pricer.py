@@ -414,7 +414,7 @@ class OptimisticCapacityNetwork(OptimisticArcsMixin, CapacityTerminalNetwork):
                 self._a_base.append(c)
                 self._a_exit.append(int(a['exit_level']))
 
-    def _window_search(self, station, keys, index):
+    def _window_search(self, station, keys, index, *, real_cost=True):
         """Exact min over window starts of energy cost + strict-midpoint plug surcharge.
 
         f(start) = energy(start) + S(start).  energy is continuous, piecewise linear with
@@ -424,7 +424,7 @@ class OptimisticCapacityNetwork(OptimisticArcsMixin, CapacityTerminalNetwork):
             {arrival, latest - dur, 60h, 60h - dur, m + 0.5, m + 0.5 - dur : m active}.
         """
         P = self.charge_kw
-        prem = float(charge_cost_premium)
+        prem = float(charge_cost_premium) if real_cost else 0.0
         prefix, active = index.get(station, (None, np.zeros(0, dtype=np.int64)))
         hours = 60.0 * np.arange(int(math.ceil(H / 60.0)) + 1, dtype=np.float64)
         mid = active.astype(np.float64) + 0.5
