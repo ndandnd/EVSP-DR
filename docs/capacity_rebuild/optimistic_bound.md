@@ -351,7 +351,9 @@ Expectations and checks:
 * If the cell was run with `--smoothing` and the conservative summary stops with
   `pricing_certified_within_tolerance` without a mispricing fallback, the report marks the
   conservative LP unverified (Section 5). Rerun that cell's CG with `--smoothing 0` (or simply
-  longer) if the split is needed.
+  longer) if the split is needed. A cell whose `summary.json` predates the `smoothing` field counts
+  as smoothed. Plain `pricing_certified` stops are unaffected. For a tolerance stop, check alpha in
+  the job script. If it was 0, pass a copy of the summary with `"smoothing": 0` added.
 * Read `bound_report.json`:
   * `optimistic_lower_bound.source` must be `certified_weighted_lp_bound` for a clean bound.
   * Any `gap_split.warning` means the inputs differ or there is a bug.
