@@ -120,6 +120,24 @@ class CapacityPricerTests(unittest.TestCase):
                                    _window_cost(station, start, duration, energy, net.prices, net.charge_kw),
                                    places=8)
 
+    def test_vectorised_window_search_matches_scalar(self):
+        net = cap_net()
+        rng = random.Random(7)
+        for trial in range(20):
+            duals = {}
+            for _ in range(rng.randint(1, 30)):
+                duals[(BA, rng.randint(0, 220))] = rng.choice([0.3, 3.0, 40.0])
+            index = net._dual_index(duals)
+            ids = net.keys_by_station[BA]
+            cost, start = net._window_search(BA, ids, index)
+            for j, kid in enumerate(ids.tolist()):
+                ref = net.best_window(BA, float(net.key_arrival[kid]), float(net.key_latest[kid]),
+                                      float(net.key_energy[kid]), index)
+                if ref is None:
+                    self.assertTrue(math.isinf(cost[j]))
+                else:
+                    self.assertAlmostEqual(cost[j], ref[0], places=8, msg=f'trial {trial} key {kid}')
+
     def test_zero_duals_equal_terminal_batch(self):
         net = cap_net()
         base = TerminalEnergyNetwork(problem(), prices(), arc_mode='lazy', **KW)

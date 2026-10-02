@@ -1,25 +1,28 @@
-"""Exact charger-capacity pricing on the packed event graph.
+"""Exact charger-capacity pricing on the packed event graph (vectorised).
 
 The packed (lazy) event graph keeps ONE arc per (source node, target node): the cheapest of all
 ways to get there (direct deadhead, or charging at any reachable station).  Capacity duals make a
 charging alternative's cost depend on which station-minutes its window occupies, so the packed
-"cheapest transition" must be refreshed each pricing call.  This module keeps, for every packed
-arc, the alternatives that charge at a CAPACITATED station and could ever win (strictly cheaper
-than the best alternative that capacity duals can never touch), and per call
+"cheapest transition" must be refreshed each pricing call.  For every packed arc we keep the
+alternatives that charge at a CAPACITATED station and could ever win (strictly cheaper than the
+best alternative that capacity duals can never touch: direct, or an uncapacitated station).
 
-  1. finds alternatives whose dwell window [arrival, latest] meets a minute with a nonzero
-     capacity dual (vectorised interval stabbing),
-  2. re-chooses each such alternative's charging window over an exact candidate set (tariff-hour
-     breakpoints and the dual-minute entry/exit points) with O(1) prefix-sum costs,
-  3. resets the packed arc cost to the cheapest alternative, and runs the unchanged vectorised
-     shortest path.
+Alternatives are stored as compact arrays.  Many share a window KEY (station, arrival, latest,
+energy); a key's best window under given duals is the same for all of them.  Per pricing call:
+
+  1. keys whose dwell window [arrival, latest] meets a minute with a nonzero dual are found by
+     vectorised interval stabbing;
+  2. each affected key's window is re-chosen over an exact candidate set (tariff-hour breakpoints
+     and the entry/exit points of every active dual minute) in one NumPy evaluation, with prefix
+     sums for the energy integral and for the capacity surcharge;
+  3. every packed arc with an affected alternative gets cost min(capacity-free floor, min over
+     its alternatives) via a segment minimum (alternatives are stored in arc order);
+  4. the unchanged vectorised shortest path runs on the re-costed arc array;
+  5. only arcs on returned routes are mapped back to a concrete charging action and window.
 
 Occupancy is the master's conservative 1-minute rule: a window [s, e) occupies minute m iff
-m + 1 > s + TOL and m < e - TOL.  Capacity rows are `sum <= plugs`, so their duals are <= 0; we
-pass lambda = -dual >= 0 (a nonnegative surcharge per occupied minute).
-
-Terminal (sink) alternatives get the same treatment: return-energy options at capacitated
-stations are kept unless dominated (cost <=, energy >=) by an option duals can never change.
+m + 1 > s + TOL and m < e - TOL.  Capacity rows are `sum <= plugs`; callers pass lambda = -dual
+>= 0, a surcharge per occupied minute.  Terminal (sink) alternatives get the same treatment.
 """
 from __future__ import annotations
 
@@ -29,11 +32,12 @@ import numpy as np
 
 from audit_giro_known_columns import HORIZON_MIN, STATIONS
 from config import BUS_COST_KX, CHARGE_START_COST, charge_cost_premium
-from event_pricer_network import TOL, EventExpandedNetwork
+from event_pricer_network import TOL, EventExpandedNetwork, _floor_level
 from terminal_energy_pricer import TerminalEnergyNetwork
 from utils_v2 import base_station_name
 
 H = int(math.ceil(HORIZON_MIN)) + 2
+CHUNK = 4_000_000  # candidate-matrix entries per vectorised block
 
 
 def occupied_range(start, end):
@@ -63,7 +67,8 @@ class CapacityTerminalNetwork(TerminalEnergyNetwork):
         self.plugs = {base_station_name(k): v for k, v in plugs.items()}
         self.capacitated = {s for s, c in self.plugs.items() if c is not None}
         self._alts_building = {}
-        self.cap_terminal = {}
+        self._cap_terminal_building = {}
+        self.last_stats = {}
         super().__init__(*args, **kwargs)
         self._finish_alternatives()
         self._build_price_integrals()
@@ -72,6 +77,15 @@ class CapacityTerminalNetwork(TerminalEnergyNetwork):
     def _is_cap(self, action):
         return action['kind'] == 'charge' and base_station_name(action['station']) in self.capacitated
 
+    def _key_id(self, action):
+        key = (base_station_name(action['station']), float(action['arrival_min']),
+               float(action['deadline_min']), float(action['kwh']))
+        kid = self._key_index.get(key)
+        if kid is None:
+            kid = self._key_index[key] = len(self._keys)
+            self._keys.append(key)
+        return kid
+
     def _add(self, source, target, cost, trip, action):
         if target == self.SINK:
             _, last_trip, level = self.node_meta[source]
@@ -79,7 +93,7 @@ class CapacityTerminalNetwork(TerminalEnergyNetwork):
                       if action['kind'] == 'charge' else
                       self.grid[level] - self.problem.trip_energy[last_trip] - action['deadhead_kwh'])
             if self._is_cap(action):
-                self.cap_terminal.setdefault(source, []).append((float(cost), float(energy), dict(action)))
+                self._cap_terminal_building.setdefault(source, []).append((float(cost), float(energy), action))
             else:
                 options = self.terminal_options.setdefault(source, [])
                 if not any(c <= cost and e >= energy for c, e, a in options):
@@ -106,63 +120,84 @@ class CapacityTerminalNetwork(TerminalEnergyNetwork):
             keep = [(c, a) for c, cap, a in options if cap and c < floor - 1e-12]
             if not keep:
                 continue
-            floor_action = min(free, key=lambda x: x[0])[1] if free else None
-            self._arc_floor_rows.append((offset, floor, floor_action))
+            recipe = self._action_recipe(min(free, key=lambda x: x[0])[1]) if free else -1
+            self._u_arc.append(offset)
+            self._u_floor.append(floor)
+            self._u_recipe.append(recipe)
+            self._u_start.append(len(self._a_key))
             for c, a in keep:
-                self._alt_rows.append((offset, a, c))
+                self._a_key.append(self._key_id(a))
+                self._a_base.append(c)
+                self._a_exit.append(int(a['exit_level']))
 
     def _build_arcs(self):
-        self._arc_floor_rows = []
-        self._alt_rows = []
+        self._keys, self._key_index = [], {}
+        self._u_arc, self._u_floor, self._u_recipe, self._u_start = [], [], [], []
+        self._a_key, self._a_base, self._a_exit = [], [], []
         super()._build_arcs()
 
     def _finish_alternatives(self):
-        # terminal capacitated options survive only if no capacity-free option dominates them
-        for source, options in list(self.cap_terminal.items()):
+        station_ids = {s: i for i, s in enumerate(sorted({k[0] for k in self._keys} | self.capacitated))}
+        self.station_names = sorted(station_ids, key=station_ids.get)
+        # terminal alternatives at capacitated stations: kept unless a capacity-free option dominates
+        t_src, t_key, t_base, t_energy, t_exit, t_station = [], [], [], [], [], []
+        for source, options in sorted(self._cap_terminal_building.items()):
             free = self.terminal_options.get(source, [])
-            kept = [o for o in options if not any(c <= o[0] and e >= o[1] for c, e, _a in free)]
-            if kept:
-                self.cap_terminal[source] = kept
-            else:
-                del self.cap_terminal[source]
-        n = len(self._alt_rows)
-        self.alt_arc = np.fromiter((r[0] for r in self._alt_rows), dtype=np.int64, count=n)
-        self.alt_base_cost = np.fromiter((r[2] for r in self._alt_rows), dtype=np.float64, count=n)
-        self.alt_action = [r[1] for r in self._alt_rows]
-        self.alt_station = [base_station_name(a['station']) for a in self.alt_action]
-        self.alt_arrival = np.fromiter((a['arrival_min'] for a in self.alt_action), dtype=np.float64, count=n)
-        self.alt_latest = np.fromiter((a['deadline_min'] for a in self.alt_action), dtype=np.float64, count=n)
-        self.alt_energy = np.fromiter((a['kwh'] for a in self.alt_action), dtype=np.float64, count=n)
-        self.floor_of_arc = {r[0]: (r[1], r[2]) for r in self._arc_floor_rows}
-        self.alts_by_station = {}
-        for i, s in enumerate(self.alt_station):
-            self.alts_by_station.setdefault(s, []).append(i)
-        self.alts_by_station = {s: np.asarray(v, dtype=np.int64) for s, v in self.alts_by_station.items()}
-        del self._alt_rows, self._arc_floor_rows
-        self.term_rows = [(source, c, e, a) for source, opts in sorted(self.cap_terminal.items())
-                          for c, e, a in opts]
+            for c, e, a in options:
+                if any(fc <= c and fe >= e for fc, fe, _ in free):
+                    continue
+                t_src.append(source); t_key.append(self._key_id(a)); t_base.append(c); t_energy.append(e)
+                t_exit.append(int(a['exit_level'])); t_station.append(a['station'])
+        del self._cap_terminal_building
+        n_keys = len(self._keys)
+        self.key_station = np.fromiter((station_ids[k[0]] for k in self._keys), dtype=np.int16, count=n_keys)
+        self.key_arrival = np.fromiter((k[1] for k in self._keys), dtype=np.float64, count=n_keys)
+        self.key_latest = np.fromiter((k[2] for k in self._keys), dtype=np.float64, count=n_keys)
+        self.key_energy = np.fromiter((k[3] for k in self._keys), dtype=np.float64, count=n_keys)
+        self.keys_by_station = {s: np.flatnonzero(self.key_station == i) for s, i in station_ids.items()}
+        self.u_arc = np.asarray(self._u_arc, dtype=np.int64)
+        self.u_floor = np.asarray(self._u_floor, dtype=np.float64)
+        self.u_recipe = np.asarray(self._u_recipe, dtype=np.int64)
+        self.u_start = np.asarray(self._u_start, dtype=np.int64)
+        self.a_key = np.asarray(self._a_key, dtype=np.int32)
+        self.a_base = np.asarray(self._a_base, dtype=np.float64)
+        self.a_exit = np.asarray(self._a_exit, dtype=np.int16)
+        self.a_unit = np.repeat(np.arange(len(self.u_arc), dtype=np.int64),
+                                np.diff(np.append(self.u_start, len(self.a_key))))
+        self.unit_of_arc = {int(a): i for i, a in enumerate(self.u_arc.tolist())}
+        self.t_src = np.asarray(t_src, dtype=np.int64)
+        self.t_key = np.asarray(t_key, dtype=np.int32)
+        self.t_base = np.asarray(t_base, dtype=np.float64)
+        self.t_energy = np.asarray(t_energy, dtype=np.float64)
+        self.t_exit = np.asarray(t_exit, dtype=np.int16)
+        self.t_station = t_station
+        for name in ('_keys', '_key_index', '_u_arc', '_u_floor', '_u_recipe', '_u_start',
+                     '_a_key', '_a_base', '_a_exit'):
+            delattr(self, name)
+        self.n_alternatives = int(len(self.a_key))
 
     def _build_price_integrals(self):
-        """F_s(x) = integral_0^x price_s(tau) dtau (per minute, hourly piecewise constant)."""
+        """F_s(x) = integral_0^x price_s(tau) dtau, minutes; hourly piecewise-constant prices."""
         self._integral = {}
+        hours = int(math.ceil(H / 60.0)) + 1
         for station in {base_station_name(s) for s in STATIONS}:
             curve = self.prices[station]
-            hours = int(math.ceil(H / 60.0)) + 1
             per_hour = np.array([curve.get(h, curve[max(curve)]) for h in range(hours)], dtype=np.float64)
             cum = np.concatenate([[0.0], np.cumsum(per_hour * 60.0)])
             self._integral[station] = (per_hour, cum)
 
-    def energy_cost(self, station, start, duration):
+    def _F(self, station, x):
         per_hour, cum = self._integral[station]
+        h = np.clip(np.floor(x / 60.0).astype(np.int64), 0, len(per_hour) - 1)
+        return cum[h] + per_hour[h] * (x - 60.0 * h)
 
-        def F(x):
-            h = min(int(math.floor(x / 60.0)), len(per_hour) - 1)
-            return cum[h] + per_hour[h] * (x - 60.0 * h)
-        return (self.charge_kw / 60.0) * float(charge_cost_premium) * (F(start + duration) - F(start))
+    def energy_cost(self, station, start, duration):
+        f = self._F(station, np.array([start, start + duration], dtype=np.float64))
+        return float((self.charge_kw / 60.0) * float(charge_cost_premium) * (f[1] - f[0]))
 
     # ------------------------------------------------------------------ pricing
     def _dual_index(self, cap_duals):
-        """Per station: dense lambda >= 0 by minute, its prefix sums, sorted active minutes."""
+        """Per station: prefix sums of lambda >= 0 by minute and the sorted active minutes."""
         dense = {}
         for (station, minute), lam in cap_duals.items():
             if lam < -1e-9:
@@ -171,90 +206,114 @@ class CapacityTerminalNetwork(TerminalEnergyNetwork):
                 continue
             station = base_station_name(station)
             dense.setdefault(station, np.zeros(H, dtype=np.float64))[int(minute)] += lam
-        index = {}
-        for station, lam in dense.items():
-            prefix = np.concatenate([[0.0], np.cumsum(lam)])
-            index[station] = (lam, prefix, np.flatnonzero(lam > 0))
-        return index
+        return {s: (np.concatenate([[0.0], np.cumsum(lam)]), np.flatnonzero(lam > 0)) for s, lam in dense.items()}
 
-    @staticmethod
-    def _cap_term(prefix, start, end):
-        first, last = occupied_range(start, end)
-        first, last = max(first, 0), min(last, len(prefix) - 2)
-        return 0.0 if last < first else float(prefix[last + 1] - prefix[first])
+    def _window_search(self, station, keys, index):
+        """Vectorised exact best window for the given keys of one station: (cost, start) arrays."""
+        P = self.charge_kw
+        prem = float(charge_cost_premium)
+        prefix, active = index.get(station, (None, np.zeros(0, dtype=np.int64)))
+        hours = 60.0 * np.arange(int(math.ceil(H / 60.0)) + 1, dtype=np.float64)
+        act = active.astype(np.float64)
+        out_cost = np.full(len(keys), np.inf)
+        out_start = np.full(len(keys), np.nan)
+        n_cand = 2 + 2 * len(hours) + 2 * len(act)
+        step = max(1, CHUNK // n_cand)
+        for lo_i in range(0, len(keys), step):
+            k = keys[lo_i:lo_i + step]
+            arr, lat, en = self.key_arrival[k], self.key_latest[k], self.key_energy[k]
+            dur = en * 60.0 / P
+            hi = lat - dur
+            cols = [arr[:, None], hi[:, None], np.broadcast_to(hours, (len(k), len(hours))),
+                    hours[None, :] - dur[:, None]]
+            if len(act):
+                cols += [np.broadcast_to(act + 1.0, (len(k), len(act))), act[None, :] - dur[:, None]]
+            C = np.concatenate(cols, axis=1)
+            valid = (C >= arr[:, None] - TOL) & (C <= hi[:, None] + TOL)
+            C = np.minimum(np.maximum(C, arr[:, None]), np.maximum(hi, arr)[:, None])
+            end = C + dur[:, None]
+            cost = (P / 60.0) * prem * (self._F(station, end) - self._F(station, C))
+            if prefix is not None:
+                first = np.clip(np.floor(C + TOL).astype(np.int64), 0, H - 1)
+                last = np.clip(np.ceil(end - TOL).astype(np.int64) - 1, -1, H - 1)
+                term = np.where(last >= first, prefix[np.maximum(last, 0) + 1] - prefix[first], 0.0)
+                cost = cost + term
+            cost = np.where(valid, cost, np.inf)
+            j = np.argmin(cost, axis=1)
+            rows = np.arange(len(k))
+            out_cost[lo_i:lo_i + len(k)] = cost[rows, j]
+            out_start[lo_i:lo_i + len(k)] = C[rows, j]
+        return out_cost, out_start
 
     def best_window(self, station, arrival, latest, energy, index):
-        """Exact min over window starts of energy cost + capacity surcharge. Returns (cost, start)."""
+        """Scalar reference (tests): exact min over window starts. Returns (cost, start) or None."""
         duration = float(energy) * 60.0 / self.charge_kw
         hi = latest - duration
         if hi < arrival - TOL:
             return None
         cands = {arrival, hi}
-        h = 60.0 * math.ceil(arrival / 60.0)
-        while h <= latest + TOL:
-            cands.add(h)
-            cands.add(h - duration)
-            h += 60.0
-        entry = index.get(station)
-        if entry is not None:
-            lam, prefix, active = entry
-            lo_i = np.searchsorted(active, arrival - 1.0 + TOL, side='right')
-            hi_i = np.searchsorted(active, latest - TOL, side='left')
-            for m in active[lo_i:hi_i]:
-                cands.add(float(m) + 1.0)
-                cands.add(float(m) - duration)
+        for h in range(int(math.ceil(H / 60.0)) + 1):
+            cands.update({60.0 * h, 60.0 * h - duration})
+        prefix, active = index.get(station, (None, ()))
+        for m in active:
+            cands.update({float(m) + 1.0, float(m) - duration})
         best = None
         for t in sorted(cands):
             if t < arrival - TOL or t > hi + TOL:
                 continue
             t = min(max(t, arrival), hi)
             cost = self.energy_cost(station, t, duration)
-            if entry is not None:
-                cost += self._cap_term(entry[1], t, t + duration)
+            if prefix is not None:
+                first, last = occupied_range(t, t + duration)
+                first, last = max(first, 0), min(last, H - 1)
+                if last >= first:
+                    cost += float(prefix[last + 1] - prefix[first])
             if best is None or cost < best[0] - 1e-12:
                 best = (cost, t)
         return best
 
-    def _affected(self, index):
-        """Indices of capacitated alternatives whose dwell window meets an active dual minute."""
+    def _affected_keys(self, index):
         hits = []
-        for station, (lam, prefix, active) in index.items():
-            ids = self.alts_by_station.get(station)
-            if ids is None or not len(active):
+        for station, (prefix, active) in index.items():
+            ids = self.keys_by_station.get(station)
+            if ids is None or not len(ids) or not len(active):
                 continue
-            arr, lat = self.alt_arrival[ids], self.alt_latest[ids]
-            lo = np.searchsorted(active, arr - 1.0 + TOL, side='right')
-            hi = np.searchsorted(active, lat - TOL, side='left')
+            lo = np.searchsorted(active, self.key_arrival[ids] - 1.0 + TOL, side='right')
+            hi = np.searchsorted(active, self.key_latest[ids] - TOL, side='left')
             hits.append(ids[hi > lo])
         return np.concatenate(hits) if hits else np.zeros(0, dtype=np.int64)
 
     def capacity_costs(self, cap_duals):
-        """Per-call packed arc costs and the chosen alternative/window of every re-costed arc."""
+        """Per-call packed arc costs plus the state needed to rebuild re-costed actions."""
         index = self._dual_index(cap_duals)
         costs = np.array(self._arc_costs_np, copy=True)
-        choice = {}
+        key_cost = np.full(len(self.key_arrival), np.nan)
+        key_start = np.full(len(self.key_arrival), np.nan)
+        state = dict(index=index, key_cost=key_cost, key_start=key_start, touched=set())
         if not index:
-            return costs, choice, index
-        affected = self._affected(index)
-        if not len(affected):
-            return costs, choice, index
-        alt_cost = {}
-        for i in affected.tolist():
-            got = self.best_window(self.alt_station[i], float(self.alt_arrival[i]),
-                                   float(self.alt_latest[i]), float(self.alt_energy[i]), index)
-            alt_cost[i] = (math.inf, None) if got is None else (CHARGE_START_COST + got[0], got[1])
-        touched = np.unique(self.alt_arc[affected])
-        touched_set = set(touched.tolist())
-        best = {arc: (self.floor_of_arc[arc][0], None, None) for arc in touched_set}
-        for i in np.flatnonzero(np.isin(self.alt_arc, touched)).tolist():
-            arc = int(self.alt_arc[i])
-            c, start = alt_cost.get(i, (float(self.alt_base_cost[i]), self.alt_action[i]['cst']))
-            if c < best[arc][0] - 1e-12:
-                best[arc] = (c, i, start)
-        for arc, (c, i, start) in best.items():
-            costs[arc] = c
-            choice[arc] = (i, start)
-        return costs, choice, index
+            self.last_stats = dict(active_minutes=0, affected_keys=0)
+            return costs, state
+        affected = self._affected_keys(index)
+        for station in index:
+            ids = affected[self.key_station[affected] == self.station_names.index(station)] \
+                if station in self.station_names else np.zeros(0, dtype=np.int64)
+            if len(ids):
+                c, s = self._window_search(station, ids, index)
+                key_cost[ids] = CHARGE_START_COST + c
+                key_start[ids] = s
+        if len(self.a_key):
+            hit = ~np.isnan(key_cost[self.a_key])
+            if hit.any():
+                alt_cost = np.where(hit, key_cost[self.a_key], self.a_base)
+                unit_hit = np.maximum.reduceat(hit.astype(np.int8), self.u_start) > 0
+                seg_min = np.minimum.reduceat(alt_cost, self.u_start)
+                units = np.flatnonzero(unit_hit)
+                costs[self.u_arc[units]] = np.minimum(self.u_floor[units], seg_min[units])
+                state['touched'] = set(self.u_arc[units].tolist())
+                state['alt_cost'] = alt_cost
+        self.last_stats = dict(active_minutes=int(sum(len(v[1]) for v in index.values())),
+                               affected_keys=int(len(affected)), touched_arcs=len(state['touched']))
+        return costs, state
 
     def _shortest_path(self, dense, costs, *, objective, route_dual):
         values = np.full(len(self.node_meta), np.inf, dtype=np.float64)
@@ -288,18 +347,70 @@ class CapacityTerminalNetwork(TerminalEnergyNetwork):
             raise RuntimeError(f'missing packed edge {source}->{target}')
         return start + int(rel[0])
 
-    def _action_for(self, source, target, choice):
+    def _charge_action(self, source, target, station, target_level, start=None):
+        """Rebuild a charge action (as _edge_action does) for an explicit station / exit level."""
+        kind, trip, level = self.node_meta[source]
+        successor = None if target == self.SINK else self.node_meta[target][1]
+        inbound_min, inbound_kwh = self.trip_station[trip][station]
+        outbound_min, outbound_kwh = (self.station_depot[station] if successor is None
+                                      else self.station_trip[station][successor])
+        depart = float(self.problem.end_min[trip])
+        arrival = depart + inbound_min
+        deadline = HORIZON_MIN if successor is None else self.problem.start_min[successor]
+        latest = float(deadline) - outbound_min
+        soc_exit = self.grid[level] - self.problem.trip_energy[trip]
+        entry = _floor_level(self.grid, self.soc_step, soc_exit - inbound_kwh)
+        energy = self.grid[target_level] - self.grid[entry]
+        duration = energy * 60.0 / self.charge_kw
+        return {
+            'kind': 'charge', 'from_trip': trip, 'next_trip': successor, 'station': station,
+            'arrival_min': arrival, 'deadline_min': latest,
+            'cst': start, 'cet': None if start is None else start + duration, 'kwh': energy,
+            'inbound_min': inbound_min, 'outbound_min': outbound_min,
+            'inbound_kwh': inbound_kwh, 'outbound_kwh': outbound_kwh,
+            'entry_level': entry, 'exit_level': target_level,
+        }
+
+    def _station_from_key(self, kid):
+        base = self.station_names[int(self.key_station[kid])]
+        return next(s for s in STATIONS if base_station_name(s) == base)
+
+    def _action_for(self, source, target, state):
         offset = self._arc_offset(source, target)
-        if offset not in choice:
+        if offset not in state['touched']:
             return self._edge_action(source, target)
-        i, start = choice[offset]
-        if i is None:  # a capacity-free alternative wins after re-costing
-            floor_action = self.floor_of_arc[offset][1]
-            return dict(floor_action)
-        action = dict(self.alt_action[i])
-        duration = action['kwh'] * 60.0 / self.charge_kw
-        action['cst'], action['cet'] = start, start + duration
-        return action
+        unit = self.unit_of_arc[offset]
+        lo = int(self.u_start[unit])
+        hi = int(self.u_start[unit + 1]) if unit + 1 < len(self.u_start) else len(self.a_key)
+        seg = state['alt_cost'][lo:hi]
+        j = int(np.argmin(seg))
+        if not seg[j] < self.u_floor[unit] - 1e-12:  # a capacity-free alternative wins
+            recipe = int(self.u_recipe[unit])
+            if recipe == 0:
+                kind, trip, _level = self.node_meta[source]
+                successor = None if target == self.SINK else self.node_meta[target][1]
+                travel, deadhead = (self.trip_depot[trip] if successor is None else self.trip_trip[trip][successor])
+                return {'kind': 'direct', 'from_trip': trip, 'next_trip': successor,
+                        'travel_min': travel, 'deadhead_kwh': deadhead}
+            station_index, target_level = divmod(recipe - 1, len(self.grid))
+            station = STATIONS[station_index]
+            action = self._charge_action(source, target, station, target_level)
+            from event_pricer_network import _best_charge_window
+            sel = _best_charge_window(station, action['arrival_min'], action['deadline_min'], action['kwh'],
+                                      event_times=self.events, station_prices=self.prices,
+                                      charge_kw=self.charge_kw)
+            action['cst'], action['cet'] = sel[1], sel[2]
+            return action
+        kid = int(self.a_key[lo + j])
+        station = self._station_from_key(kid)
+        start = state['key_start'][kid]
+        if np.isnan(start):  # unaffected alternative of a touched arc: its base window
+            from event_pricer_network import _best_charge_window
+            sel = _best_charge_window(station, float(self.key_arrival[kid]), float(self.key_latest[kid]),
+                                      float(self.key_energy[kid]), event_times=self.events,
+                                      station_prices=self.prices, charge_kw=self.charge_kw)
+            start = sel[1]
+        return self._charge_action(source, target, station, int(self.a_exit[lo + j]), float(start))
 
     def capacity_terminal_batch(self, trip_duals, cap_duals, *, terminal_dual=0.0, route_dual=0.0,
                                 objective='combined-cost', limit=30):
@@ -308,45 +419,73 @@ class CapacityTerminalNetwork(TerminalEnergyNetwork):
         if terminal_dual < -1e-8:
             raise ValueError('Return-energy >= row requires nonnegative dual')
         dense = [float(trip_duals.get(t, 0.0)) for t in self.problem.trips]
-        costs, choice, index = self.capacity_costs(cap_duals)
+        costs, state = self.capacity_costs(cap_duals)
         values, parent = self._shortest_path(dense, costs, objective=objective, route_dual=route_dual)
         candidates = []
         for source, options in self.terminal_options.items():
             if np.isfinite(values[source]):
                 for cost, energy, action in options:
                     candidates.append((float(values[source]) + cost - terminal_dual * energy, source, energy, action))
-        for source, cost, energy, action in self.term_rows:
-            if not np.isfinite(values[source]):
-                continue
-            station = base_station_name(action['station'])
-            if station in index:
-                got = self.best_window(station, action['arrival_min'], action['deadline_min'], action['kwh'], index)
-                if got is None:
+        if len(self.t_src):
+            # capacitated terminal alternatives: re-cost affected keys (window search shares the memo)
+            need = np.flatnonzero(np.isfinite(values[self.t_src]))
+            tk = self.t_key[need]
+            missing = tk[np.isnan(state['key_cost'][tk])]
+            for station, (prefix, active) in state['index'].items():
+                if station not in self.station_names:
                     continue
-                cost = CHARGE_START_COST + got[0]
-                action = dict(action)
-                action['cst'], action['cet'] = got[1], got[1] + action['kwh'] * 60.0 / self.charge_kw
-            candidates.append((float(values[source]) + cost - terminal_dual * energy, source, energy, action))
+                sid = self.station_names.index(station)
+                ids = np.unique(missing[self.key_station[missing] == sid])
+                if len(ids):
+                    lo = np.searchsorted(active, self.key_arrival[ids] - 1.0 + TOL, side='right')
+                    hi = np.searchsorted(active, self.key_latest[ids] - TOL, side='left')
+                    ids = ids[hi > lo]
+                    if len(ids):
+                        c, s = self._window_search(station, ids, state['index'])
+                        state['key_cost'][ids] = CHARGE_START_COST + c
+                        state['key_start'][ids] = s
+            kc = state['key_cost'][tk]
+            tcost = np.where(np.isnan(kc), self.t_base[need], kc)
+            rc = values[self.t_src[need]] + tcost - terminal_dual * self.t_energy[need]
+            order = np.argsort(rc)[:max(limit * 4, limit)]
+            for o in order.tolist():
+                i = int(need[o])
+                if not np.isfinite(rc[o]):
+                    continue
+                candidates.append((float(rc[o]), int(self.t_src[i]), float(self.t_energy[i]), ('cap', i)))
         candidates.sort(key=lambda row: (row[0], row[1], row[2]))
         result, seen = [], set()
         for rc, source, energy, terminal in candidates:
             if result and (rc >= -1e-9 or len(result) >= limit):
                 break
+            if isinstance(terminal, tuple):
+                i = terminal[1]
+                kid = int(self.t_key[i])
+                station = self.t_station[i]
+                start = state['key_start'][kid]
+                if np.isnan(start):
+                    from event_pricer_network import _best_charge_window
+                    sel = _best_charge_window(station, float(self.key_arrival[kid]), float(self.key_latest[kid]),
+                                              float(self.key_energy[kid]), event_times=self.events,
+                                              station_prices=self.prices, charge_kw=self.charge_kw)
+                    start = sel[1]
+                terminal = self._charge_action(source, self.SINK, station, int(self.t_exit[i]), float(start))
             actions, node = [terminal], source
             while node != 0:
                 previous = int(parent[node])
                 if previous < 0:
                     raise RuntimeError(f'event parent missing for node {node}')
-                actions.append(self._action_for(previous, node, choice))
+                actions.append(self._action_for(previous, node, state))
                 node = previous
             record = self._record(list(reversed(actions)))
             record['terminal_energy_kwh'] = energy
-            key = (frozenset(record['trips']), energy, record['cost'], tuple(record['expanded_grid_charging_stops']['cst']))
+            key = (frozenset(record['trips']), energy, record['cost'],
+                   tuple(record['expanded_grid_charging_stops']['cst']))
             if key in seen:
                 continue
             seen.add(key)
             occ = record_occupancy(record)
-            surcharge = sum(cap_duals.get((s, m), 0.0) for (s, m), k in occ.items() for _ in range(k))
+            surcharge = sum(cap_duals.get((s, m), 0.0) * k for (s, m), k in occ.items())
             objective_cost = record['cost'] if objective == 'combined-cost' else record['cost'] - BUS_COST_KX
             recomputed = (objective_cost - sum(trip_duals.get(t, 0) for t in record['trips'])
                           - terminal_dual * energy - route_dual + surcharge)

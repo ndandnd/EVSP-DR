@@ -151,8 +151,10 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
             cap_duals = {k: -row.Pi for k, row in cap_rows.items() if row.Pi < -1e-12}
             batch = net.capacity_terminal_batch(duals, cap_duals, terminal_dual=energy_row.Pi,
                                                 route_dual=fleet_row.Pi, objective=phase, limit=batch_size)
+            pricing_stats = dict(net.last_stats)
         else:
             cap_duals = {}
+            pricing_stats = {}
             batch = net.terminal_batch(duals, terminal_dual=energy_row.Pi, route_dual=fleet_row.Pi,
                                        objective=phase, limit=batch_size)
         pricing_s += time.monotonic() - tick
@@ -161,7 +163,8 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
                             rmp_objective=m.ObjVal, route_weight=sum(v.X for v in variables),
                             terminal_dual=energy_row.Pi, fleet_dual=fleet_row.Pi,
                             min_reduced_cost=min_rc, columns=len(records), plug_rows=len(cap_rows),
-                            active_plug_duals=len(cap_duals), lp_seconds=lp_s, pricing_seconds=pricing_s))
+                            active_plug_duals=len(cap_duals), lp_seconds=lp_s, pricing_seconds=pricing_s,
+                            pricing_call_seconds=time.monotonic() - tick, **pricing_stats))
         save(out / 'iterations.json', history)
         if min_rc is None or min_rc >= -rc_eps:
             artificial_left = sum(v.X for v in artificial)
@@ -264,8 +267,8 @@ def main():
     result = run(net, args.out, target=args.target, fleet_cap=args.fleet_cap,
                  cg_seconds=args.cg_seconds, mip_seconds=args.mip_seconds, seeds=seeds)
     result.update(graph_seconds=graph_seconds, plugs=plugs, seed_routes=args.seed_routes,
-                  capacity_alternatives=int(len(net.alt_action)),
-                  capacity_terminal_alternatives=len(net.term_rows), packed_arcs=int(net.n_arcs))
+                  capacity_alternatives=net.n_alternatives, capacity_window_keys=int(len(net.key_arrival)),
+                  capacity_terminal_alternatives=int(len(net.t_src)), packed_arcs=int(net.n_arcs))
     result['input_hashes'] = {str(path): sha(path) for path in
                               [data / args.csv, Path(args.prices), data / 'Ref_dict.csv', data / 'par_ref_dhd.csv']}
     result['inputs'] = dict(data_dir=str(data), instance=str(data / args.csv), tariff=str(Path(args.prices)))
