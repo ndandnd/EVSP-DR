@@ -7,9 +7,10 @@ computed and saved before any dive starts.
 Modes (``--dive-mode``):
 
 ``simple``  the GERAD / de Vos dive that lived inline in run_capacity_terminal_cg.py at 40c531a1,
-            moved here verbatim (de Vos, van Lieshout & Dollevoet TS 2024 §4.2.4.2): fix every
+            adapted here (de Vos, van Lieshout & Dollevoet TS 2024 §4.2.4.2): fix every
             column with LP value >= theta (at least the largest), block plug minutes saturated by
-            fixed columns, re-run CG, repeat.  No backtracking.  Bit-identical to the old code.
+            fixed columns, re-run CG, repeat. No backtracking. Integral selections pass a binary
+            and serialized-selection master-constraint acceptance gate.
 ``lds``     Sadykov et al. (IJOC 2019) §5.2 "diving with limited discrepancy search": the same
             theta rounding rule, but a dive node that ends infeasible (big-M artificials left after
             CG, LP not optimal) or with no fixable column is backtracked: the node's state is
@@ -99,7 +100,7 @@ def run_dive(ctx, summary, *, mode='simple', seconds, theta=0.7, options=None):
 
 
 def simple_dive(ctx, summary, *, seconds, theta):
-    """The 40c531a1 dive, verbatim (only free names rebound to ctx attributes)."""
+    """Theta dive with fail-closed acceptance of the serialized binary selection."""
     import gurobipy as gp
     m, variables, records, artificial = ctx.m, ctx.variables, ctx.records, ctx.artificial
     plugs, fleet_cap, cg_loop, out, started, save = (ctx.limits, ctx.fleet_cap, ctx.cg_loop, ctx.out,
@@ -111,16 +112,41 @@ def simple_dive(ctx, summary, *, seconds, theta):
     dive_deadline = time.monotonic() + dive_seconds
     fixed, blocked, dive_log = set(), {}, []
     dive_state = 'time_limit'
+    acceptance_problems = []
     while time.monotonic() < dive_deadline:
+        # Flush pending rows/columns/bounds before reading status: an old optimal primal is
+        # not evidence for the updated model. Do not solve beyond the dive budget here.
+        m.update()
         if m.Status != gp.GRB.OPTIMAL:
             dive_state = 'lp_not_optimal'
             break
-        xs = [v.X for v in variables]
-        art = sum(v.X for v in artificial)
-        frac = sorted(((x, i) for i, x in enumerate(xs) if i not in fixed and 1e-6 < x < 1 - 1e-6),
-                      reverse=True)
+        try:
+            xs = [v.X for v in variables]
+            arts = [v.X for v in artificial]
+        except (gp.GurobiError, AttributeError):
+            dive_state = 'lp_primal_unavailable'
+            break
+        if any(not math.isfinite(x) or x < -INT_TOL or x > 1 + INT_TOL for x in xs):
+            dive_state = 'nonbinary_domain'
+            break
+        if any(not math.isfinite(x) or x < -ART_TOL for x in arts):
+            dive_state = 'invalid_artificial_primal'
+            break
+        art = sum(arts)
+        frac = sorted(((x, i) for i, x in enumerate(xs)
+                       if i not in fixed and abs(x) > INT_TOL and abs(x - 1) > INT_TOL), reverse=True)
         if not frac:
-            dive_state = 'integral' if art <= 1e-7 else 'infeasible_artificials'
+            if art > ART_TOL:
+                dive_state = 'infeasible_artificials'
+            else:
+                selected = [i for i, x in enumerate(xs) if abs(x - 1) <= INT_TOL]
+                try:
+                    acceptance_problems = audit_selection(ctx, selected, values=xs)
+                except (KeyError, TypeError, ValueError, OverflowError) as error:
+                    acceptance_problems = [f'invalid serialized selection: {error}']
+                if not fixed.issubset(selected):
+                    acceptance_problems.append('fixed routes absent from binary selection')
+                dive_state = 'selection_audit_failed' if acceptance_problems else 'integral'
             break
         load = defaultdict(int)
         for i in fixed:
@@ -151,11 +177,14 @@ def simple_dive(ctx, summary, *, seconds, theta):
                              rmp_objective=m.ObjVal if m.Status == gp.GRB.OPTIMAL else None,
                              columns=len(records), elapsed_s=time.monotonic() - started))
         save(out / 'dive.json', dive_log)
-    dive_selected = [i for i, v in enumerate(variables) if m.Status == gp.GRB.OPTIMAL and v.X > 1 - 1e-6]
+    dive_selected = selected if dive_state == 'integral' else []
     summary['dive'] = dict(state=dive_state, steps=len(dive_log), fixed=len(fixed),
                            rmp_objective=m.ObjVal if m.Status == gp.GRB.OPTIMAL else None,
                            columns_after_dive=len(records), theta=dive_theta)
+    if acceptance_problems:
+        summary['dive']['audit'] = acceptance_problems
     if dive_state == 'integral':
+        # The exact selection saved/transferred above passed the independent acceptance gate.
         from config import BUS_COST_KX
         sel = [records[i] for i in dive_selected]
         summary['dive'].update(buses=len(sel), charging_cost=sum(r['cost'] - BUS_COST_KX for r in sel))
@@ -163,23 +192,55 @@ def simple_dive(ctx, summary, *, seconds, theta):
         save(out / 'dive_selected_routes.json', sel)
     for i in fixed:
         variables[i].LB = 0.0
+    m.update()  # publish released bounds for subsequent pool MIP / heuristic hooks
     save(out / 'summary.json', summary)
     return dive_start
 
 
-def audit_selection(ctx, selected):
-    """Independent integer check of a selection: coverage, fleet, return energy, every plug minute."""
+def audit_selection(ctx, selected, *, values=None):
+    """Serialized-selection master check; route physics is replayed upstream, not certified here."""
+    problems = []
+    if len(set(selected)) != len(selected) or any(i < 0 or i >= len(ctx.records) for i in selected):
+        return ['invalid selected route indices']
+    if values is not None:
+        if len(values) != len(ctx.records):
+            return ['primal/record count mismatch']
+        bad = [i for i, x in enumerate(values) if not math.isfinite(x)
+               or min(abs(x), abs(x - 1)) > INT_TOL]
+        expected = {i for i, x in enumerate(values) if abs(x - 1) <= INT_TOL}
+        if bad or expected != set(selected):
+            problems.append(f'nonbinary selection/primal {bad[:5]}')
     records = [ctx.records[i] for i in selected]
     covered = {t for r in records for t in r['trips']}
+    if covered - set(ctx.trip_rows):
+        problems.append('unknown trips in selection')
     missing = [t for t in ctx.trip_rows if t not in covered]
     load = defaultdict(int)
     for r in records:
-        for st, mm, c in r['capacity_occupancy']:
+        # Recompute every occupied minute from the serialized charge windows, not the lazy
+        # master rows or cached coefficients. Synthetic fixed-pool records have no windows.
+        if 'expanded_grid_charging_stops' in r or 'charging_stops' in r:
+            from capacity_event_pricer import record_occupancy
+            stops = r.get('expanded_grid_charging_stops') or r.get('charging_stops') or {}
+            keys = ('stations', 'cst', 'cet')
+            if any(k not in stops for k in keys) or len({len(stops[k]) for k in keys}) != 1:
+                problems.append('malformed serialized charging windows')
+                continue
+            if any(not math.isfinite(float(a)) or not math.isfinite(float(b)) or b < a
+                   for a, b in zip(stops['cst'], stops['cet'])):
+                problems.append('invalid serialized charging times')
+                continue
+            occ = record_occupancy(r)
+        else:
+            occ = {(st, mm): c for st, mm, c in r['capacity_occupancy']}
+        for (st, mm), c in occ.items():
             load[(st, mm)] += c
     over = {f'{st}:{mm}': v for (st, mm), v in load.items()
             if ctx.plugs.get(st) is not None and v > ctx.plugs[st]}
-    energy = sum(r['terminal_energy_kwh'] for r in records)
-    problems = []
+    energies = [r['terminal_energy_kwh'] for r in records]
+    energy = sum(energies)
+    if not all(math.isfinite(e) for e in energies):
+        problems.append('nonfinite return energy')
     if missing:
         problems.append(f'uncovered trips {missing[:5]}')
     if ctx.partition:
