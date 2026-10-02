@@ -1,0 +1,118 @@
+{
+  "schema": "evsp-dr-gerad-local-validation-v1",
+  "converted": "B_Network9b_22_1_L814",
+  "trips": 55,
+  "max_trip2trip_min": 45,
+  "arcs_by_kind": {
+    "depot_trip": 55,
+    "depot_station": 2,
+    "trip_trip": 205,
+    "trip_station": 110,
+    "trip_depot": 55,
+    "station_trip": 110,
+    "station_depot": 2
+  },
+  "arcs_into_station": {
+    "2190L_0": 56,
+    "4808_0": 56
+  },
+  "build_seconds": 37.0168995000422,
+  "packed_arcs": 861758,
+  "capacity_alternatives": 1556691,
+  "window_keys": 79524,
+  "soc_levels": 41,
+  "charge_start_fee": 0.0,
+  "pricing_calls": [
+    {
+      "name": "no_plug_duals",
+      "seconds": 0.06926137488335371,
+      "columns": 10,
+      "min_rc": -339970.7735273107,
+      "best_trips": [
+        0,
+        3,
+        10,
+        23,
+        26,
+        28,
+        31,
+        36,
+        43,
+        50,
+        53
+      ],
+      "best_charging": {
+        "stations": [
+          "4808_0",
+          "4808_0",
+          "4808_0"
+        ],
+        "cst": [
+          454.0,
+          946.0,
+          1042.0
+        ],
+        "cet": [
+          457.24738585438723,
+          954.118464635968,
+          1045.2473858543872
+        ],
+        "kwh": [
+          0.0,
+          3.625003,
+          1.623334
+        ]
+      },
+      "stats": {
+        "active_minutes": 0,
+        "affected_keys": 0
+      }
+    },
+    {
+      "name": "synthetic_plug_duals",
+      "seconds": 2.207285416778177,
+      "columns": 10,
+      "min_rc": -339970.7735273107,
+      "best_trips": [
+        0,
+        3,
+        10,
+        23,
+        26,
+        28,
+        31,
+        36,
+        43,
+        50,
+        53
+      ],
+      "best_charging": {
+        "stations": [
+          "4808_0",
+          "4808_0",
+          "4808_0"
+        ],
+        "cst": [
+          454.0,
+          946.0,
+          1042.0
+        ],
+        "cet": [
+          457.24738585438723,
+          954.118464635968,
+          1045.2473858543872
+        ],
+        "kwh": [
+          0.0,
+          3.625003,
+          1.623334
+        ]
+      },
+      "stats": {
+        "active_minutes": 100,
+        "affected_keys": 31294,
+        "touched_arcs": 601020
+      }
+    }
+  ]
+}

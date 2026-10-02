@@ -1,0 +1,366 @@
+{
+  "schema": "evsp-dr-gerad-replay-audit-v2",
+  "scope": "diagnostic only: GERAD rules replayed on our routes; never used for LP bounds or certificates",
+  "routes": 9,
+  "stops": 9,
+  "uncovered_trips": [],
+  "overcovered_trips": {
+    "0": 2,
+    "3": 2,
+    "24": 4,
+    "25": 3,
+    "26": 2,
+    "27": 3,
+    "52": 2
+  },
+  "extra_trip_visits": 11,
+  "curve_violations": 0,
+  "whole_period_unrealizable": 0,
+  "window_outside_dwell": 0,
+  "soc_violations": 0,
+  "beta_violations": 0,
+  "period_plug_violations": {},
+  "gerad_cost_estimate": 19702.0,
+  "per_route": [
+    {
+      "trips": [
+        3,
+        13,
+        22,
+        25,
+        30,
+        39,
+        46
+      ],
+      "min_soc": 11.89333100000001,
+      "soc_ok": true,
+      "beta_violations": [],
+      "deadhead_min": 95.0,
+      "idle_min": 399.0,
+      "recharges": 1,
+      "gerad_cost_estimate": 2208.0,
+      "stops": [
+        {
+          "station": "2190L_0",
+          "arrival": 449.0,
+          "deadline": 831.0,
+          "cst": 829.3763070728064,
+          "cet": 831.0,
+          "arrival_soc": 49.74333200000001,
+          "kwh": 0.0,
+          "gerad_deliverable_in_window": 2.4999999999999716,
+          "curve_ok": true,
+          "gerad_whole_period_deliverable": 50.255168,
+          "period_ok": true,
+          "window_inside_dwell": true,
+          "periods": [
+            55
+          ]
+        }
+      ]
+    },
+    {
+      "trips": [
+        3,
+        14,
+        23,
+        27,
+        33,
+        42,
+        50
+      ],
+      "min_soc": 8.11333100000001,
+      "soc_ok": true,
+      "beta_violations": [],
+      "deadhead_min": 107.0,
+      "idle_min": 415.0,
+      "recharges": 1,
+      "gerad_cost_estimate": 2288.0,
+      "stops": [
+        {
+          "station": "2190L_0",
+          "arrival": 407.0,
+          "deadline": 789.0,
+          "cst": 720.0,
+          "cet": 721.6236929271936,
+          "arrival_soc": 62.14999900000001,
+          "kwh": 0.0,
+          "gerad_deliverable_in_window": 2.4999999999999574,
+          "curve_ok": true,
+          "gerad_whole_period_deliverable": 37.848501,
+          "period_ok": true,
+          "window_inside_dwell": true,
+          "periods": [
+            48
+          ]
+        }
+      ]
+    },
+    {
+      "trips": [
+        0,
+        8,
+        17,
+        24,
+        27,
+        35,
+        44,
+        51
+      ],
+      "min_soc": 8.306664000000007,
+      "soc_ok": true,
+      "beta_violations": [],
+      "deadhead_min": 80.0,
+      "idle_min": 408.0,
+      "recharges": 1,
+      "gerad_cost_estimate": 2166.0,
+      "stops": [
+        {
+          "station": "2190L_0",
+          "arrival": 427.0,
+          "deadline": 789.0,
+          "cst": 787.3763070728064,
+          "cet": 789.0,
+          "arrival_soc": 54.153332000000006,
+          "kwh": 0.0,
+          "gerad_deliverable_in_window": 2.4999999999999645,
+          "curve_ok": true,
+          "gerad_whole_period_deliverable": 45.845168,
+          "period_ok": true,
+          "window_inside_dwell": true,
+          "periods": [
+            52
+          ]
+        }
+      ]
+    },
+    {
+      "trips": [
+        4,
+        11,
+        20,
+        25,
+        28,
+        37
+      ],
+      "min_soc": 32.48999800000001,
+      "soc_ok": true,
+      "beta_violations": [],
+      "deadhead_min": 56.0,
+      "idle_min": 396.0,
+      "recharges": 1,
+      "gerad_cost_estimate": 2046.0,
+      "stops": [
+        {
+          "station": "2190L_0",
+          "arrival": 449.0,
+          "deadline": 809.0,
+          "cst": 807.3763070728064,
+          "cet": 809.0,
+          "arrival_soc": 57.93333200000001,
+          "kwh": 0.0,
+          "gerad_deliverable_in_window": 2.4999999999999645,
+          "curve_ok": true,
+          "gerad_whole_period_deliverable": 42.065168,
+          "period_ok": true,
+          "window_inside_dwell": true,
+          "periods": [
+            53
+          ]
+        }
+      ]
+    },
+    {
+      "trips": [
+        5,
+        12,
+        21,
+        31,
+        40,
+        47,
+        54
+      ],
+      "min_soc": 16.303331000000007,
+      "soc_ok": true,
+      "beta_violations": [],
+      "deadhead_min": 81.0,
+      "idle_min": 483.0,
+      "recharges": 1,
+      "gerad_cost_estimate": 2320.0,
+      "stops": [
+        {
+          "station": "2190L_0",
+          "arrival": 399.0,
+          "deadline": 836.0,
+          "cst": 720.0,
+          "cet": 721.6236929271936,
+          "arrival_soc": 62.14999900000001,
+          "kwh": 0.0,
+          "gerad_deliverable_in_window": 2.4999999999999574,
+          "curve_ok": true,
+          "gerad_whole_period_deliverable": 37.848501,
+          "period_ok": true,
+          "window_inside_dwell": true,
+          "periods": [
+            48
+          ]
+        }
+      ]
+    },
+    {
+      "trips": [
+        0,
+        7,
+        16,
+        24,
+        26,
+        29,
+        38,
+        49
+      ],
+      "min_soc": 12.086664000000008,
+      "soc_ok": true,
+      "beta_violations": [],
+      "deadhead_min": 68.0,
+      "idle_min": 406.0,
+      "recharges": 1,
+      "gerad_cost_estimate": 2114.0,
+      "stops": [
+        {
+          "station": "2190L_0",
+          "arrival": 427.0,
+          "deadline": 767.0,
+          "cst": 720.0,
+          "cet": 721.6236929271936,
+          "arrival_soc": 54.153332000000006,
+          "kwh": 0.0,
+          "gerad_deliverable_in_window": 2.4999999999999645,
+          "curve_ok": true,
+          "gerad_whole_period_deliverable": 45.845168,
+          "period_ok": true,
+          "window_inside_dwell": true,
+          "periods": [
+            48
+          ]
+        }
+      ]
+    },
+    {
+      "trips": [
+        1,
+        10,
+        19,
+        24,
+        34,
+        43,
+        52
+      ],
+      "min_soc": 16.303331000000007,
+      "soc_ok": true,
+      "beta_violations": [],
+      "deadhead_min": 81.0,
+      "idle_min": 469.0,
+      "recharges": 1,
+      "gerad_cost_estimate": 2292.0,
+      "stops": [
+        {
+          "station": "2190L_0",
+          "arrival": 427.0,
+          "deadline": 847.0,
+          "cst": 845.3763070728064,
+          "cet": 847.0,
+          "arrival_soc": 54.153332000000006,
+          "kwh": 0.0,
+          "gerad_deliverable_in_window": 2.4999999999999645,
+          "curve_ok": true,
+          "gerad_whole_period_deliverable": 45.845168,
+          "period_ok": true,
+          "window_inside_dwell": true,
+          "periods": [
+            56
+          ]
+        }
+      ]
+    },
+    {
+      "trips": [
+        6,
+        15,
+        24,
+        26,
+        32,
+        41,
+        48,
+        53
+      ],
+      "min_soc": 12.086664000000008,
+      "soc_ok": true,
+      "beta_violations": [],
+      "deadhead_min": 68.0,
+      "idle_min": 406.0,
+      "recharges": 1,
+      "gerad_cost_estimate": 2114.0,
+      "stops": [
+        {
+          "station": "2190L_0",
+          "arrival": 427.0,
+          "deadline": 767.0,
+          "cst": 720.0,
+          "cet": 721.6236929271936,
+          "arrival_soc": 66.559999,
+          "kwh": 0.0,
+          "gerad_deliverable_in_window": 2.4999999999999716,
+          "curve_ok": true,
+          "gerad_whole_period_deliverable": 33.438501,
+          "period_ok": true,
+          "window_inside_dwell": true,
+          "periods": [
+            48
+          ]
+        }
+      ]
+    },
+    {
+      "trips": [
+        2,
+        9,
+        18,
+        25,
+        27,
+        36,
+        45,
+        52
+      ],
+      "min_soc": 12.086664000000006,
+      "soc_ok": true,
+      "beta_violations": [],
+      "deadhead_min": 68.0,
+      "idle_min": 426.0,
+      "recharges": 1,
+      "gerad_cost_estimate": 2154.0,
+      "stops": [
+        {
+          "station": "2190L_0",
+          "arrival": 449.0,
+          "deadline": 789.0,
+          "cst": 787.3763070728064,
+          "cet": 789.0,
+          "arrival_soc": 57.93333200000001,
+          "kwh": 0.0,
+          "gerad_deliverable_in_window": 2.4999999999999645,
+          "curve_ok": true,
+          "gerad_whole_period_deliverable": 42.065168,
+          "period_ok": true,
+          "window_inside_dwell": true,
+          "periods": [
+            52
+          ]
+        }
+      ]
+    }
+  ],
+  "gerad_fleet_lower_bound": {
+    "value": 9,
+    "scope": "min path cover under GERAD connection rules, energy/plugs relaxed; valid for subset D only"
+  }
+}

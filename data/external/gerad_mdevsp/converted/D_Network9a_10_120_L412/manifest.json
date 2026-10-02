@@ -1,0 +1,134 @@
+{
+  "faithful_plugs": true,
+  "gerad_chargers": {
+    "nr1": 4
+  },
+  "mapping": {
+    "depot": {
+      "PARX": "n601"
+    },
+    "depot_charger": "PARX_1 -> NO_CHARGER_PARX_1 (no deadhead pairs: unreachable)",
+    "disabled_stations": [
+      "4808",
+      "3127L",
+      "7880C",
+      "JON_A",
+      "PARX"
+    ],
+    "stations": {
+      "nr1": "2190L"
+    }
+  },
+  "outputs": {
+    "Ref_dict.csv": "55abb091a7193c7e6901ca68a955a36b6ba5a372cfdd1dcdfcfa98b2cb876550",
+    "par_ref_dhd.csv": "697059ccc1a35916ac4d0cbfb8cc744fe962571f4fff4cfcf8ec53eb593473e1",
+    "plugs.json": "37339dd31a5e51e72037f6e814ecfe5f1234dd13a6c112e4a64ac25e3141d8f2",
+    "prices_gerad_flat.csv": "ee4d1a28c47c7e27a1af99f77e37d97ac541ad177f86b04a28b45a6097843928",
+    "trips.csv": "97f5aa83b1600c148ed07c1db2486859cc0fabf9364c5773fd66854514d33461"
+  },
+  "parameters": {
+    "battery_kwh": 100.0,
+    "beta_min": 45,
+    "charge_kw_first_segment": 92.382,
+    "charge_segments": [
+      [
+        55.0,
+        1.5397
+      ],
+      [
+        14.0,
+        0.716
+      ],
+      [
+        22.0,
+        0.2405
+      ]
+    ],
+    "costs": {
+      "bus": 1000.0,
+      "deadhead_per_min": 4.0,
+      "depot_return": 30.0,
+      "recharge_per_min": 2.0,
+      "recharge_start": 30.0,
+      "wait_per_min": 2.0
+    },
+    "depots_txt_buses": {
+      "n601": 200
+    },
+    "flat_price_per_kwh": 1.2989543417548872,
+    "gamma_min": 30,
+    "idle_kwh_per_min": 0.18333333333333332,
+    "move_kwh_per_km": 1.05,
+    "paper_fleet_per_depot": 60,
+    "period_min": 15,
+    "soc_min_kwh": 0.0,
+    "speed_km_per_min": 0.3
+  },
+  "plug_override": null,
+  "plug_scale_by_trips": false,
+  "plugs": {
+    "2190L": 4,
+    "3127L": null,
+    "4808": null,
+    "7880C": null,
+    "JON_A": null,
+    "PARX": null
+  },
+  "recommended_flags": [
+    "--target",
+    "0",
+    "--fleet-cap",
+    "60",
+    "--charge-kw",
+    "92.3820",
+    "--battery-kwh",
+    "100",
+    "--max-trip2trip-min",
+    "45",
+    "--plugs",
+    "{\"2190L\": 4, \"3127L\": null, \"4808\": null, \"7880C\": null, \"JON_A\": null, \"PARX\": null}"
+  ],
+  "schema": "evsp-dr-gerad-mdevsp-conversion-v1",
+  "selection": {
+    "depot": "n601",
+    "depot_returns_in_gerad": false,
+    "depots_in_instance": [
+      "n601"
+    ],
+    "end_min": null,
+    "first_departure_min": 180,
+    "last_arrival_min": 1404,
+    "lines": [
+      "412",
+      "413"
+    ],
+    "max_trips": null,
+    "one_depot_restriction": false,
+    "start_min": null,
+    "trips": 208,
+    "trips_in_instance": 760
+  },
+  "source": {
+    "files": {
+      "depots.txt": "60a9d19301eb35301359deab90095f89d9c04af8bf80e52f1a7feaea51568718",
+      "hlp.txt": "cd35bb55efd047f1dc06d42ef540774e6736a4b369d17b6f892c15825d143d17",
+      "recharge.txt": "801fba05b5e18a3ca0d57ed803cc6253587d3fc4f955be2fa065a91a46176b70",
+      "voyages.txt": "ce3f4ed82aea79e36f5ef574245b2259c010f7ddf3bb8c63adfa44b8373eddba"
+    },
+    "instance": "Network9a_10_120",
+    "path": "D/Test/Network9a_10_120",
+    "subset": "D"
+  },
+  "stats": {
+    "max_terminal_to_station_min": 13,
+    "terminals": [
+      "n3102204",
+      "n3300450"
+    ],
+    "total_trip_kwh": 1309.36
+  },
+  "unmapped_gerad_costs": {
+    "deadhead_waiting_depot_return": "not representable in our route cost; see gerad_mdevsp audit",
+    "recharge_start": "GERAD cHF = 30 is NOT passed: at base 40c531a1 any non-zero --start-fee makes run_capacity_terminal_cg.py raise \"start fee was not applied before imports\" (run_terminal_energy_cg resets config.CHARGE_START_COST on import)"
+  }
+}

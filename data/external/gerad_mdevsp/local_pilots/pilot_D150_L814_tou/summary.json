@@ -1,0 +1,105 @@
+{
+  "cg_stop": "pricing_certified",
+  "cg_pricing_certified": true,
+  "cg_seconds": 6.0680067501962185,
+  "terminal_target_kwh": 0.0,
+  "fleet_cap": 60,
+  "columns": 655,
+  "plug_rows_generated": 2,
+  "last_iteration": {
+    "iteration": 22,
+    "phase": "combined-cost",
+    "elapsed_s": 6.066545832902193,
+    "rmp_objective": 900011.25,
+    "route_weight": 9.0,
+    "terminal_dual": 0.0,
+    "fleet_dual": 0.0,
+    "min_reduced_cost": -1.6431300764452317e-14,
+    "columns": 655,
+    "plug_rows": 2,
+    "active_plug_duals": 0,
+    "lp_seconds": 0.03039679117500782,
+    "pricing_seconds": 5.6951963333413005,
+    "pricing_call_seconds": 0.02171654161065817,
+    "active_minutes": 0,
+    "affected_keys": 0,
+    "smoothing_mispriced": false,
+    "lagrangian_bound": 900011.25
+  },
+  "proof_scope": "expanded_event_graph_capacity_LP_if_certified (1-minute conservative plug rows); MIP_finite_pool_only",
+  "lp_seconds": 0.03039679117500782,
+  "pricing_seconds": 5.6951963333413005,
+  "columns_sha256": "e525bb7438c0c323834db66463542270a856f7817643cf73bcd75a9c95f20d11",
+  "weighted_full_graph_capacity_lp_lower_bound": 900011.25,
+  "certificate_tolerance": 1e-06,
+  "dive": {
+    "state": "integral",
+    "steps": 5,
+    "fixed": 5,
+    "rmp_objective": 900011.25,
+    "columns_after_dive": 1885,
+    "theta": 0.7,
+    "buses": 9,
+    "charging_cost": 11.25
+  },
+  "plug_rows_in_mip": 54,
+  "fleet_stage": {
+    "status": 2,
+    "seconds": 0.11533091589808464,
+    "bound": 9.0,
+    "buses": 9
+  },
+  "charging_stage": {
+    "status": 2,
+    "cost": 11.25,
+    "bound": 11.25,
+    "fleet": 9
+  },
+  "selected_plug_violations": {},
+  "selected_terminal_kwh": 64.694997,
+  "selected_continuous_charging_cost": 0.0,
+  "graph_seconds": 38.97692441707477,
+  "plugs": {
+    "2190L": 4,
+    "3127L": null,
+    "4808": null,
+    "7880C": null,
+    "JON_A": null,
+    "PARX": null
+  },
+  "smoothing": 0.0,
+  "seed_routes": [],
+  "capacity_alternatives": 722840,
+  "capacity_window_keys": 37232,
+  "capacity_terminal_alternatives": 42522,
+  "packed_arcs": 732408,
+  "input_hashes": {
+    "/Users/nadan/Documents/projects/demandresponse/.codex-work/cap-gerad-bench-20261002/data/external/gerad_mdevsp/converted/D_Network9a_10_150_L814/trips.csv": "af1ff0287864418efc18fe09fd85c7c215a15ea4c990ea45af1686c519598a10",
+    "../data/hourly_prices_transdev_sek.csv": "691f3998810bda5c333cba146f18094edd2a7bd7572d810dcf93eabe9b04be8a",
+    "/Users/nadan/Documents/projects/demandresponse/.codex-work/cap-gerad-bench-20261002/data/external/gerad_mdevsp/converted/D_Network9a_10_150_L814/Ref_dict.csv": "7fb4e57033fcb4a3922ef46b83b544f5a8eb673a6fe35a18697aa790fe6e05a4",
+    "/Users/nadan/Documents/projects/demandresponse/.codex-work/cap-gerad-bench-20261002/data/external/gerad_mdevsp/converted/D_Network9a_10_150_L814/par_ref_dhd.csv": "6766d84020ee3751681f1d66a26cb9c6d9ef6b55745f18bad3636c55d8a6619b"
+  },
+  "inputs": {
+    "data_dir": "/Users/nadan/Documents/projects/demandresponse/.codex-work/cap-gerad-bench-20261002/data/external/gerad_mdevsp/converted/D_Network9a_10_150_L814",
+    "instance": "/Users/nadan/Documents/projects/demandresponse/.codex-work/cap-gerad-bench-20261002/data/external/gerad_mdevsp/converted/D_Network9a_10_150_L814/trips.csv",
+    "tariff": "../data/hourly_prices_transdev_sek.csv"
+  },
+  "physics": {
+    "battery_kwh": 100.0,
+    "initial_kwh": 100.0,
+    "charge_kw": 92.382,
+    "reserve_kwh": 0,
+    "soc_step": 2.5,
+    "time_step": 5,
+    "shared_capacity": true,
+    "plug_rows": "1-minute conservative, lazy",
+    "charge_start_fee": 0.0,
+    "coverage": "cover",
+    "max_trip2trip_min": 45.0
+  },
+  "dive_settings": {
+    "seconds": 600.0,
+    "theta": 0.7
+  },
+  "selection_state": "selected"
+}

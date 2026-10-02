@@ -1,0 +1,99 @@
+{
+  "schema": "evsp-dr-gerad-local-validation-v1",
+  "converted": "A_Network9a_22_100_L814",
+  "trips": 62,
+  "max_trip2trip_min": 45,
+  "arcs_by_kind": {
+    "depot_trip": 62,
+    "depot_station": 1,
+    "trip_trip": 266,
+    "trip_station": 62,
+    "trip_depot": 62,
+    "station_trip": 62,
+    "station_depot": 1
+  },
+  "arcs_into_station": {
+    "2190L_0": 63
+  },
+  "build_seconds": 11.433825209271163,
+  "packed_arcs": 993571,
+  "capacity_alternatives": 982605,
+  "window_keys": 49967,
+  "soc_levels": 41,
+  "charge_start_fee": 0.0,
+  "pricing_calls": [
+    {
+      "name": "no_plug_duals",
+      "seconds": 0.046511124819517136,
+      "columns": 10,
+      "min_rc": -299977.2682990194,
+      "best_trips": [
+        0,
+        5,
+        14,
+        23,
+        28,
+        31,
+        40,
+        47,
+        54,
+        61
+      ],
+      "best_charging": {
+        "stations": [
+          "2190L_0"
+        ],
+        "cst": [
+          435.0
+        ],
+        "cet": [
+          446.3658504903553
+        ],
+        "kwh": [
+          12.066668
+        ]
+      },
+      "stats": {
+        "active_minutes": 0,
+        "affected_keys": 0
+      }
+    },
+    {
+      "name": "synthetic_plug_duals",
+      "seconds": 0.7771268752403557,
+      "columns": 10,
+      "min_rc": -299977.2682990194,
+      "best_trips": [
+        0,
+        5,
+        14,
+        23,
+        28,
+        31,
+        40,
+        47,
+        54,
+        61
+      ],
+      "best_charging": {
+        "stations": [
+          "2190L_0"
+        ],
+        "cst": [
+          540.0
+        ],
+        "cet": [
+          551.3658504903552
+        ],
+        "kwh": [
+          12.066668
+        ]
+      },
+      "stats": {
+        "active_minutes": 100,
+        "affected_keys": 38854,
+        "touched_arcs": 751275
+      }
+    }
+  ]
+}
