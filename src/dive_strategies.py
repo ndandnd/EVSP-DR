@@ -382,6 +382,7 @@ class Diver:
 
     def node(self, depth, tabu, disc):
         """Recursive LDS node (Sadykov Table 2 / Table 3).  Returns True when the search must stop."""
+        import gurobipy as gp
         self.nodes += 1
         self.max_depth_reached = max(self.max_depth_reached, depth)
         state, xs, frac, objective = self.lp_state()
@@ -406,7 +407,6 @@ class Diver:
             tick, h0 = time.monotonic(), len(self.ctx.history)
             self.apply(decision)
             stop, certified = self.ctx.cg_loop(self.deadline, self.blocked, 0.0)
-            import gurobipy as gp
             obj = self.ctx.m.ObjVal if self.ctx.m.Status == gp.GRB.OPTIMAL else None
             self.record_log(kind='node', depth=depth + 1, decision=decision, stop=stop, objective=obj,
                             tick=tick, h0=h0, certified=certified, discrepancies=disc,
@@ -427,13 +427,14 @@ class Diver:
             else:
                 keys = [('fleet', decision[1])] if decision[0] == 'fleet' else list(decision[1])
                 tabu = tabu | frozenset(keys)
-            self.log.append(dict(kind='backtrack', depth=depth, single=bool(info.get('single')), tabu=[list(k) if isinstance(k, tuple) else k
-                                                                      for k in sorted(tabu, key=str)],
+            self.log.append(dict(kind='backtrack', depth=depth, single=bool(info.get('single')),
+                                 tabu=[list(k) if isinstance(k, tuple) else k for k in sorted(tabu, key=str)],
                                  discrepancies=disc, reason=self.last_failure,
                                  elapsed_s=time.monotonic() - self.ctx.started))
             self.ctx.save(self.ctx.out / 'dive.json', self.log)
 
     def run(self, summary):
+        import gurobipy as gp
         ctx = self.ctx
         tick = time.monotonic()
         h_start = len(ctx.history)
@@ -458,7 +459,6 @@ class Diver:
                 h0, tick_r = len(ctx.history), time.monotonic()
                 self.apply(('fix', tuple(sorted(keep))))
                 stop, _ = ctx.cg_loop(self.deadline, self.blocked, 0.0)
-                import gurobipy as gp
                 self.record_log(kind='restart', depth=1, decision=('fix', tuple(sorted(keep))), stop=stop,
                                 objective=ctx.m.ObjVal if ctx.m.Status == gp.GRB.OPTIMAL else None,
                                 tick=tick_r, h0=h0)

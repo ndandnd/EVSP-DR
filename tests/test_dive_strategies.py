@@ -135,11 +135,10 @@ class DiveModesEndToEndTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp:
                 res, out, read = run_case(lambda: multi_problem(4, 56.0, (0, 2)), tmp, fleet_cap=4,
                                           dive_theta=0.5, dive_mode=mode, dive_options=opts)
-                outcome[label] = (res, read('dive_selected_routes.json'), read('dive.json'), read('summary.json'),
-                                  read('iterations.json'))
+                outcome[label] = (res, read('dive_selected_routes.json'), read('dive.json'))
         simple = outcome['simple'][0]['dive']
         self.assertEqual(simple['state'], 'infeasible_artificials', simple)
-        lds_res, lds_sel, lds_log = outcome['lds'][:3]
+        lds_res, lds_sel, lds_log = outcome['lds']
         self.assertEqual(lds_res['dive']['state'], 'integral', lds_res['dive'])
         self.assertGreaterEqual(lds_res['dive']['backtracks'], 1)
         self.assertTrue(any(e['kind'] == 'backtrack' for e in lds_log))
