@@ -656,7 +656,18 @@ class BoundReportTests(unittest.TestCase):
             opt = run(OptimisticCapacityNetwork(contested_problem(), flat_prices(), plugs=PLUGS, **KW),
                       Path(tmp) / 'opt', target=0.0, fleet_cap=2, cg_seconds=120, mip_seconds=None)
             iters = json.loads((Path(tmp) / 'opt' / 'iterations.json').read_text())
-        rep = bound_report(cons, opt, iters)
+            from test_optimistic_bound_reporter import metadata
+            paths = {role: Path(tmp) / name for role, name in (
+                ('instance', 'instance.csv'), ('tariff', 'tariff.csv'),
+                ('reference', 'Ref_dict.csv'), ('deadhead', 'par_ref_dhd.csv'))}
+            for role, path in paths.items():
+                path.write_text(role)
+            identity = metadata(paths=paths, physics=dict(soc_step=KW['soc_step'], time_step=KW['block_min']))
+            identity['plugs'] = PLUGS
+            cons.update(identity)
+            opt.update(identity)
+            rep = bound_report(cons, opt, iters, selection_dir=Path(tmp) / 'cons',
+                               problem=contested_problem(), prices=flat_prices(), input_paths=paths)
         self.assertEqual(rep['optimistic_lower_bound']['source'], 'certified_weighted_lp_bound')
         lb, lp, ub = rep['optimistic_lower_bound']['value'], rep['conservative_lp']['value'], rep['upper_bound']['value']
         self.assertLessEqual(lb, lp + 1e-6)
@@ -669,15 +680,17 @@ class BoundReportTests(unittest.TestCase):
 
     def test_compatibility_check(self):
         from run_optimistic_bound import _check_compatible
-        cons = dict(terminal_target_kwh=280.0, fleet_cap=5, plugs={'JON_A': 1},
-                    input_hashes={'/cluster/data/inst.csv': 'aa', '/cluster/tariff.csv': 'bb'},
-                    physics=dict(charge_kw=350.0, battery_kwh=240.0))
-        same = dict(terminal_target_kwh=280.0, fleet_cap=5, plugs={'JON_A': 1},
-                    input_hashes={'data/inst.csv': 'aa', 'tariff.csv': 'bb'}, physics=dict(charge_kw=350.0))
+        from copy import deepcopy
+        from test_optimistic_bound_reporter import metadata
+        cons = metadata()
+        same = deepcopy(cons)
         self.assertEqual(_check_compatible(cons, same, False), [])
-        other = dict(same, fleet_cap=4, input_hashes={'inst.csv': 'zz'}, physics=dict(charge_kw=150.0))
-        self.assertEqual(_check_compatible(cons, other, True), ['fleet_cap', 'input_hashes.inst.csv',
-                                                                'physics.charge_kw'])
+        other = deepcopy(same)
+        other['fleet_cap'] = 4
+        other['input_hashes']['/data/instance.csv'] = 'a' * 64
+        other['physics']['charge_kw'] = 150.0
+        self.assertEqual(_check_compatible(cons, other, True),
+                         ['fleet_cap', 'input_hashes.instance', 'physics.charge_kw'])
         with self.assertRaises(SystemExit):
             _check_compatible(cons, other, False)
 
@@ -690,10 +703,12 @@ class BoundReportTests(unittest.TestCase):
                     last_iteration=dict(rmp_objective=8.0, min_reduced_cost=0.0),
                     weighted_full_graph_capacity_lp_lower_bound=8.0,
                     charging_stage=dict(cost=1.0, fleet=1), selected_plug_violations={})
+        from test_optimistic_bound_reporter import metadata
+        cons.update(metadata()); opt.update(metadata())
         rep = bound_report(cons, opt, iters)
         self.assertEqual(rep['optimistic_lower_bound']['source'], 'best_lagrangian_bound_uncertified_cg')
         self.assertEqual(rep['optimistic_lower_bound']['value'], 5.0)
-        self.assertEqual(rep['upper_bound']['value'], BUS_COST_KX + 1.0)
+        self.assertIsNone(rep['upper_bound']['value'])  # summary labels lack a saved-selection audit
         self.assertEqual(rep['conservative_lp']['value'], 8.0)
 
     def test_tolerance_stop_at_smoothed_duals_is_not_a_certificate(self):
@@ -706,6 +721,8 @@ class BoundReportTests(unittest.TestCase):
                    weighted_full_graph_capacity_lp_lower_bound=10.0, last_iteration=last)
         cons = dict(opt, last_iteration=dict(last, rmp_objective=12.0), charging_stage=dict(cost=1.0, fleet=1),
                     selected_plug_violations={})
+        from test_optimistic_bound_reporter import metadata
+        cons.update(metadata()); opt.update(metadata())
         iters = [dict(phase='combined-cost', lagrangian_bound=7.0)]
         rep = bound_report(cons, opt, iters)
         self.assertEqual(rep['optimistic_lower_bound']['source'],

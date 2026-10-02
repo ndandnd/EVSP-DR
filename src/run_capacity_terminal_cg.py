@@ -480,7 +480,10 @@ def main():
     result['physics'] = dict(battery_kwh=args.battery_kwh, initial_kwh=args.battery_kwh, charge_kw=args.charge_kw,
                              reserve_kwh=0, soc_step=args.soc_step, time_step=5, shared_capacity=True,
                              plug_rows='1-minute conservative, lazy', charge_start_fee=args.start_fee,
-                             coverage='partition' if args.partition else 'cover')
+                             coverage='partition' if args.partition else 'cover',
+                             non_strict_tariff=bool(args.non_strict_tariff), bus_cost_kx=BUS_COST_KX,
+                             max_trip2trip_min=57.0 if args.max_trip2trip_min is None else args.max_trip2trip_min,
+                             max_station_to_trip_wait_min=HORIZON_MIN)
     result['dive_settings'] = dict(seconds=args.dive_seconds, theta=args.dive_theta)
     if args.dive_mode != 'simple':
         result['dive_settings'].update(mode=args.dive_mode, **dive_options)
