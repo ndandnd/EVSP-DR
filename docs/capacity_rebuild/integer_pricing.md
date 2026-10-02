@@ -75,6 +75,12 @@ Within its time budget it does the following.
    | return energy | γ·β̄ + β_E (β_E only while Ĵ is short of the target) |
    | fleet | γ·μ̄ |
 
+   **β caps** (review fix, `BETA_SHARE = 0.5`). While Ĵ saturates at least one minute, each trip β is
+   capped at 0.5·M / T and β_E at 0.5·M / (T·g), where T is the number of uncovered trips plus one if
+   there is an energy gap. A single route covers each uncovered trip at most once and returns at most
+   g kWh, so the β it can collect is at most 0.5·M. That is less than the M charged for one saturated
+   minute, so β can never pay for a saturated minute. Every plug-minute β is capped at 0.5·M.
+
    Each round does the following:
    * The pricer is called with these duals.
    * Every returned column that uses no saturated minute is kept. Theorem 1, l.1056-1067: other
@@ -90,7 +96,8 @@ Within its time budget it does the following.
 
      Each violated β is multiplied by α = 3 and each satisfied β is divided by 3 (§4.2, l.1466-1474).
    * Pricing for the neighbourhood stops when no inequality is violated (Alg. 2 lines 15-16), or
-     after `rounds·S` calls.
+     after `rounds·S` calls. The `rounds·S` limit (default 3·S) is the paper's worked example: S
+     columns per pass, repeated 3 times (Appendix A, l.1838-1843).
 4. **Repair problem** ([REP], l.742). The pool MIP is solved with:
    * Ĵ fixed to 1;
    * every column that would break Theorem 1 given Ĵ's residual plugs fixed to 0;
@@ -103,8 +110,13 @@ Within its time budget it does the following.
    or when the budget runs out.
 6. **Hand-off.** If the final incumbent is plug-feasible, it replaces `dive_start` as the MIP start
    of the driver's two-stage pool MIP. That MIP runs over the enlarged pool (CG, dive and repair
-   columns) with every touchable plug row. Its result can only be equal to or better than the
-   incumbent.
+   columns) with every touchable plug row.
+
+   Its result is at least as good as the incumbent lexicographically in (buses, charging cost),
+   provided Gurobi accepts the start. Stage one starts from the incumbent. Unless it finds strictly
+   fewer buses, it keeps the incumbent, and stage two starts from stage one's solution. If stage one
+   does find fewer buses, the charging cost may be higher than the incumbent's, but the selection is
+   still better lexicographically.
 
 ## 3. Literature mapping: what follows the paper and what is adapted
 
@@ -117,7 +129,9 @@ Main source: Maher & Rönnberg, *Math. Prog. Comp.* 2023, local text
 | GIP-CG: remove one column and add one tailored column to a not-necessarily-feasible solution | §2.2 l.400-404, Prop. 1 l.454 | singleton destroy sweep (route replacement); elastic start | faithful to the setting. **Adapted**: the paper picks D at random; we sweep every route deterministically first |
 | Partial-solution row sets Î_c0, Î_c1, Î_p0, Î_p1 | l.880-927 | `uncovered`, `saturated`, residual plugs | **adapted**: plug rows have RHS `plugs[s]`, not 1, so "filled" means residual ≤ 0, and Theorem 2 uses residual·N/S. The energy row is a covering row with RHS `target`. The fleet row is ≤, not =, so the slot count is S = fleet_cap − |Ĵ| (Remark 1, l.817-821) |
 | Theorem 1 static property: no unit on Î_p1; Î_c1 needs no restriction | l.1056-1067 | M = 1e7 on saturated minutes, explicit discard of violating columns, REP fixes them to 0 | faithful. Covered trips are not penalised, as the paper says for covering rows |
-| Theorem 2 dynamic penalties and the α = 3 update | l.1073-1183, §4.2 l.1466-1474 | `repair_pricing` | faithful in form. **Adapted**: β is kept only for plug minutes some repair column has touched (lazy sparsity). Minutes no column touches satisfy the inequality trivially, so the paper would only decay their β |
+| Theorem 2 dynamic penalties and the α = 3 update | l.1073-1183, §4.2 l.1466-1474 | `repair_pricing` | faithful in form. **Adapted**: β is kept only for plug minutes some repair column has touched (lazy sparsity, so pricing re-costs only the touched windows). This differs from the paper in two ways. In round 0, the paper puts β_i0 = β0 on *every* free packing row (l.1468), whereas here free minutes start at 0. After that, minutes no column touches satisfy the inequality trivially, so the paper would only decay their β by α per round |
+| Static M dominates the dynamic penalties | Theorem 1 discussion l.1063-1066 ("a large static penalty M to force a_i = 0") | β caps (§2.3), `BETA_SHARE` | **adapted**: the paper assumes M is large enough. With α = 3 over up to 3·S rounds, an uncapped trip β can reach 3^(3S−1)·β0 and outbid M = 1e7 for S ≥ 3. M is not raised per call, because the pricer adds plug surcharges in per-station prefix sums and asserts each rc to 2e-5 (`capacity_terminal_batch`). The dynamic side is capped instead |
+| Repair-pricing calls per neighbourhood | Appendix A l.1838-1843 (S columns per pass, 3 passes); Alg. 2 l.8-18 | `rounds·S`, default rounds = 3 | faithful to the worked example |
 | [REP-CG_ql] objective: γ-weighted LP duals + static M + dynamic β | l.1193-1222 | modified duals table above | faithful; pricing constraints are unchanged, as in the paper (l.1331-1333) |
 | (γ, β0) recommended pairs (0.25, 0.1) and (0.9, 0.5) | l.1677 | defaults γ = 0.9, β0 = 0.5 | **adapted**: β0 is *relative*. Trip β starts at β0 × the mean positive trip dual, plug β at β0 × max(max λ̄, charge_kw/60 × max tariff), energy β at β0 × max(β̄, max tariff). Our duals are about 1e5 per route |
 | Add each repair column to RMP-LP and REP; re-solve RMP-LP | Alg. 2 l.12-13 | `add_column`, `resolve_lp` | faithful (the whole priced batch is added, not only one column) |
@@ -127,7 +141,7 @@ Main source: Maher & Rönnberg, *Math. Prog. Comp.* 2023, local text
 | [REP] over J^R ∪ the Theorem-1-admissible pool | n/a | default `pool` | **adaptation**: a superset of the paper's REP, so its optimum is never worse. Our pool is in memory, and this is the "neighbourhood" sub-MIP of Sadykov et al. l.302-307 |
 | Elastic REP with lexicographic acceptance | n/a (paper assumes a feasible J_IP) | `PoolMIP` slacks, `_better` | **adaptation** for infeasible pools (the task's "repair pricing for infeasible fixings") |
 | Run once duals are stable (tailing off) and a primal solution exists | l.1350-1367 | runs after CG terminates (certified or time-limited) | **adapted**: there is no B&P tree. We run once, after CG and the dive. The elastic start replaces the "primal feasible solution available" condition |
-| maxIter = 10, maxNoImprove = 3; sub-MIP node limits | l.1461-1464, l.1369-1381 | wall-clock budget, `rep_seconds` per REP, `rounds`·S pricing calls per neighbourhood | **adapted**: time-based |
+| maxIter = 10, maxNoImprove = 3; sub-MIP node limits | l.1461-1464, l.1369-1381 | wall-clock budget, `rep_seconds` per REP | **adapted**: time-based |
 
 Related literature (context only; no code changes from these):
 
@@ -151,7 +165,11 @@ Related literature (context only; no code changes from these):
   `tests/test_integer_pricing.py::assert_certificate_equal` checks that they are identical with the
   flag on and off. The hook keeps appending to `columns.jsonl`, so the file's hash after the hook is
   recorded separately as `integer_pricing.columns_sha256_after`. `columns_sha256` keeps describing
-  the certified pool.
+  the certified pool. `columns.jsonl` is append-only, so its first `columns` lines still hash to
+  `columns_sha256`; the test checks this. The whole file no longer does, as is already the case
+  after a dive. A guard that compares the hash of the whole file, such as
+  `run_terminal_pool_fallback.py:231`, would reject the run directory. Verify the certified prefix
+  instead.
 * **Repair columns are genuine routes.** They come out of the exact capacity pricer and pass the
   driver's `add` (physical replay `audit_energy`, repeated-trip check). They are stored at their true
   cost. The modified duals only decide *which* routes are generated.
@@ -162,6 +180,10 @@ Related literature (context only; no code changes from these):
   1-minute plug load). Only a selection with zero violation is passed on, and only as a MIP start.
   The final pool MIP enforces every touchable plug row, as before, and `selected_plug_violations`
   is still audited independently.
+* **Failures are contained.** An exception inside the search, for example a pricer consistency
+  check, is caught in `IntegerPricer.run`. The traceback is recorded as `integer_pricing.error`, the
+  best-so-far incumbent is kept (and used only if it is feasible), and the driver's pool MIP still
+  runs. The end-to-end tests assert that no `error` is recorded, so bugs still surface in tests.
 * **Off-flag behaviour is bit-identical.** The hook is guarded by `integer_pricing_seconds > 0`.
   `OffFlagRegressionTests` loads the driver from base commit `40c531a1` through `git show`. It runs
   base, new-default and new-with-`0.0` on `contested_problem`, with and without the infeasible-pool
@@ -235,6 +257,24 @@ Suggested 2×2 on the three problem cells: `--integer-pricing-rep-columns {pool,
     cost 13.5, which equals the LP bound).
   * The certificate fields are equal with the flag on and off.
   * The paper-only REP variant (`rep_columns='repair'`) also repairs the pool.
+  * `test_heuristic_failure_is_contained`: a failing repair pricer leaves `error` in the summary,
+    and the driver still runs its pool MIP and keeps the certificate.
+* `RepairPricingDualsTests` (white box). The hook is replaced by a probe that runs `repair_pricing`
+  on the real driver context and records every pricer call and RMP re-solve.
+  * The probe checks the modified duals against the [REP-CG_ql] table, using Ĵ = {(0,1)@A}:
+    * M on every minute Ĵ saturates;
+    * γ·λ̄ on free minutes;
+    * γ·ū on the covered trips 0 and 1;
+    * γ·ū + β0·s_trip on the uncovered trips 2 and 3;
+    * γ·ū_E for the energy row and γ·μ̄ for the fleet row.
+  * Every kept column respects Theorem 1.
+  * The α update is checked from Ĵ = ∅ with S = 2: β/3 on the trips covered by the round-0 column,
+    β·3 on the others, and β·3 on that column's plug minutes.
+  * The incrementally synchronised [REP] model is compared row by row with one built from scratch.
+  * A second test sets β0 = 1e5, which would give about 1e9 per trip without the caps. It checks the
+    caps, and that pricing still finds an admissible column.
+  * Mutations that broke each of these (no cap, inverted α, no M, β on covered trips, γ = 1,
+    duplicated or missing [REP] coefficients) each made a test fail.
 * `ContestedProblemTests`:
   * The incumbent on `contested_problem` is plug-feasible, covers every trip and is no worse than the
     flag-off MIP; the certificate is unchanged.
@@ -255,6 +295,9 @@ Suggested 2×2 on the three problem cells: `--integer-pricing-rep-columns {pool,
 * The elastic pool MIP and REP use `ELASTIC_PENALTY = 1e7` per violation unit. On instances whose
   total cost approaches 1e7, raise it. With `BUS_COST_KX = 1e5` and fleets of at most about 50 this
   is safe.
+* The β caps (§2.3) keep M dominant, but they also stop β from growing further once a cap is
+  reached. In practice the caps bind only for neighbourhoods with S ≥ 2 after several consecutive
+  violations.
 * β scaling (§3) is our choice. The paper's absolute β0 values do not carry over to duals of about
   1e5. Pilot both (γ, β0) pairs.
 * The elastic weights charge one uncovered trip the same as one overbooked plug-minute unit, so an

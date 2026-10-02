@@ -25,7 +25,8 @@ incumbent J_IP drawn from the column pool:
            every returned column that respects Theorem 1 (no unit on a saturated minute) is added
            to the RMP-LP (re-solved for fresh duals, l.1408-1412) and to the repair pool;
            β is multiplied by α = 3 where the Theorem-2 average-column inequality is violated and
-           divided by 3 where it holds (§4.2, l.1466-1474); pricing for the neighbourhood stops as
+           divided by 3 where it holds (§4.2, l.1466-1474), capped below M so the static penalty keeps
+           dominating (Theorem 1, l.1063-1066); pricing for the neighbourhood stops as
            soon as no inequality is violated (Alg. 2 l.15-16) or after `rounds * S` calls;
            (ii) repair problem [REP] (l.742): the pool MIP with Ĵ fixed to 1, columns that break
            Theorem 1 fixed to 0, and elastic slacks so infeasible incumbents can be repaired
@@ -53,6 +54,7 @@ import math
 import os
 import random
 import time
+import traceback
 from collections import defaultdict
 from pathlib import Path
 
@@ -61,6 +63,7 @@ from config import BUS_COST_KX
 from run_terminal_energy_cg import audit_energy
 
 M_SATURATED = 1e7      # static penalty per unit on a minute Ĵ saturates (Theorem 1); same scale as the dive block
+BETA_SHARE = 0.5       # dynamic penalties are capped at BETA_SHARE * M_SATURATED (see repair_pricing)
 ELASTIC_PENALTY = 1e7  # [REP] slack price per uncovered trip / overbooked plug-minute / g kWh short
 ALPHA = 3.0            # dynamic-penalty update factor (paper §4.2, l.1473)
 TOL = 1e-6
@@ -314,8 +317,18 @@ class IntegerPricer:
         s_trip = max(1.0, sum(positive) / len(positive)) if positive else BUS_COST_KX / max(1, len(self.trips))
         s_plug = max([1e-3, self.net.charge_kw / 60.0 * self.price_max] + list(duals['plug'].values()))
         s_energy = max(self.price_max, duals['energy'])
-        beta_trip = {t: self.beta0 * s_trip for t in uncovered}
-        beta_energy = self.beta0 * s_energy if energy_gap > TOL else 0.0
+        # Theorem 1 needs the static M to dominate the dynamic terms (l.1063-1066). M stays at the
+        # dive's 1e7 scale: the pricer sums plug surcharges in per-station prefix arrays and asserts
+        # its rc to 2e-5, so much larger values risk cancellation. The dynamic side is bounded
+        # instead. While Ĵ saturates a minute, the trip and energy β that a single route can collect
+        # (each uncovered trip at most once, at most g kWh) total at most BETA_SHARE * M. Every
+        # plug-minute β is at most BETA_SHARE * M.
+        terms = len(uncovered) + (1 if energy_gap > TOL else 0)
+        trip_cap = BETA_SHARE * M_SATURATED / max(1, terms) if saturated else math.inf
+        energy_cap = trip_cap / self.net.g
+        plug_cap = BETA_SHARE * M_SATURATED
+        beta_trip = {t: min(trip_cap, self.beta0 * s_trip) for t in uncovered}
+        beta_energy = min(energy_cap, self.beta0 * s_energy) if energy_gap > TOL else 0.0
         beta_plug = {}
         generated, round_columns = [], []
         log.update(slots=slots, uncovered=uncovered, saturated_minutes=len(saturated),
@@ -374,23 +387,22 @@ class IntegerPricer:
             violated = 0
             for t in uncovered:
                 if cover[t] < share - TOL:
-                    beta_trip[t] *= ALPHA
+                    beta_trip[t] = min(trip_cap, beta_trip[t] * ALPHA)
                     violated += 1
                 else:
                     beta_trip[t] /= ALPHA
-            for k, u in use.items():
-                if k in saturated:
-                    continue
-                beta_plug.setdefault(k, self.beta0 * s_plug)
+            for k in use:
+                if k not in saturated:
+                    beta_plug.setdefault(k, min(plug_cap, self.beta0 * s_plug))
             for k in list(beta_plug):
                 if use.get(k, 0) > residual(k) * share + TOL:
-                    beta_plug[k] *= ALPHA
+                    beta_plug[k] = min(plug_cap, beta_plug[k] * ALPHA)
                     violated += 1
                 else:
                     beta_plug[k] /= ALPHA
             if energy_gap > TOL:
                 if energy < energy_gap * share - TOL:
-                    beta_energy *= ALPHA
+                    beta_energy = min(energy_cap, beta_energy * ALPHA)
                     violated += 1
                 else:
                     beta_energy /= ALPHA
@@ -425,13 +437,40 @@ class IntegerPricer:
 
     def run(self, seconds, start=None, out=None):
         started = time.monotonic()
-        deadline = started + seconds
+        state = dict(best=None, best_status=None, initial=None, local_optimum=False, neighbourhoods=0,
+                     improvements=0)
         history = []
+        error = None
+        try:
+            self._search(started + seconds, start, out, state, history)
+        except Exception:  # noqa: BLE001  heuristic: keep the best-so-far and let the driver's pool MIP run
+            error = traceback.format_exc()
+        best, best_status = state['best'], state['best_status']
+        summary = dict(
+            label='HEURISTIC (IPColGen adaptation); does not affect the LP certificate',
+            seconds=time.monotonic() - started, budget_seconds=seconds, initial=state['initial'],
+            neighbourhoods=state['neighbourhoods'], improvements=state['improvements'],
+            local_optimum=state['local_optimum'], gamma=self.gamma, beta0=self.beta0, rounds=self.rounds,
+            rep_columns=self.rep_columns, columns_after=len(self.ctx.records), **self.stats)
+        if error is not None:
+            summary['error'] = error
+        if best is not None:
+            summary['final'] = {k: best_status[k] for k in
+                                ('violation', 'cost', 'charging_cost', 'buses', 'feasible', 'uncovered',
+                                 'energy_short_kwh')}
+            summary['final']['overbooked_minutes'] = len(best_status['overbooked'])
+        self.pool.dispose()
+        return dict(summary=summary, incumbent=best if best_status and best_status['feasible'] else None,
+                    history=history)
+
+    def _search(self, deadline, start, out, state, history):
+        started = time.monotonic()
         best, best_status, origin = None, None, None
         candidates = []
         if start:
             candidates.append(('dive', sorted(start)))
-        sel = self.pool.solve(time_limit=min(max(self.rep_seconds, 0.25 * seconds), deadline - time.monotonic()),
+        sel = self.pool.solve(time_limit=min(max(self.rep_seconds, 0.25 * (deadline - started)),
+                                             deadline - time.monotonic()),
                               start=set(start or ()))
         if sel is not None:
             candidates.append(('pool_mip', sel))
@@ -439,10 +478,10 @@ class IntegerPricer:
             st = self.status(indices)
             if _better(st, best_status):
                 best, best_status, origin = indices, st, name
-        initial = dict(origin=origin, **{k: best_status[k] for k in ('violation', 'cost', 'buses', 'feasible')}) \
-            if best is not None else None
-        local_optimum = False
-        neighbourhoods = improvements = 0
+        state.update(best=best, best_status=best_status)
+        if best is not None:
+            state['initial'] = dict(origin=origin, **{k: best_status[k]
+                                                      for k in ('violation', 'cost', 'buses', 'feasible')})
         while best is not None and time.monotonic() < deadline:
             improved = False
             tried = set()
@@ -454,12 +493,12 @@ class IntegerPricer:
                 if tuple(partial) in tried:
                     continue
                 tried.add(tuple(partial))
-                neighbourhoods += 1
-                log = dict(step=neighbourhoods, destroyed=sorted(destroy), partial=partial,
+                state['neighbourhoods'] += 1
+                log = dict(step=state['neighbourhoods'], destroyed=sorted(destroy), partial=partial,
                            elapsed_s=time.monotonic() - started)
+                history.append(log)
                 repair_columns = self.repair_pricing(partial, deadline, log)
                 if time.monotonic() >= deadline:
-                    history.append(log)
                     break
                 sel = self.rep(partial, best, repair_columns, deadline)
                 st = self.status(sel) if sel is not None else None
@@ -468,29 +507,14 @@ class IntegerPricer:
                 if st is not None and _better(st, best_status):
                     log['accepted'] = True
                     best, best_status, improved = sel, st, True
-                    improvements += 1
-                history.append(log)
+                    state.update(best=best, best_status=best_status, improvements=state['improvements'] + 1)
                 if out is not None:
                     _save(Path(out) / 'integer_pricing_log.json', history)
                 if improved:
                     break  # Alg. 2 lines 20-24: new partial solutions from the new incumbent
             if not improved:
-                local_optimum = time.monotonic() < deadline
+                state['local_optimum'] = time.monotonic() < deadline
                 break
-        summary = dict(
-            label='HEURISTIC (IPColGen adaptation); does not affect the LP certificate',
-            seconds=time.monotonic() - started, budget_seconds=seconds, initial=initial,
-            neighbourhoods=neighbourhoods, improvements=improvements, local_optimum=local_optimum,
-            gamma=self.gamma, beta0=self.beta0, rounds=self.rounds, rep_columns=self.rep_columns,
-            columns_after=len(self.ctx.records), **self.stats)
-        if best is not None:
-            summary['final'] = {k: best_status[k] for k in
-                                ('violation', 'cost', 'charging_cost', 'buses', 'feasible', 'uncovered',
-                                 'energy_short_kwh')}
-            summary['final']['overbooked_minutes'] = len(best_status['overbooked'])
-        self.pool.dispose()
-        return dict(summary=summary, incumbent=best if best_status and best_status['feasible'] else None,
-                    history=history)
 
 
 def _save(path, value):
@@ -515,6 +539,7 @@ def integer_pricing(ctx, seconds, *, start=None, gamma=0.9, beta0=0.5, rounds=3,
     if ctx.out is not None:
         out = Path(ctx.out)
         _save(out / 'integer_pricing.json', result['summary'])
+        _save(out / 'integer_pricing_log.json', result['history'])  # final state, also after an error
         if result['incumbent'] is not None:
             _save(out / 'integer_pricing_routes.json', [ctx.records[i] for i in result['incumbent']])
     return result

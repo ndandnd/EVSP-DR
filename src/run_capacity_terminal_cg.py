@@ -324,10 +324,9 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
         # The LP certificate fields above are final and are not touched.
         from types import SimpleNamespace
         from integer_pricing import integer_pricing
-        ctx = SimpleNamespace(m=m, net=net, records=records, variables=variables, add=add, add_rows=add_rows,
-                              violated=violated, rows=rows, energy_row=energy_row, fleet_row=fleet_row,
-                              cap_rows=cap_rows, artificial=artificial, plugs=plugs, target=target,
-                              fleet_cap=fleet_cap, out=out)
+        ctx = SimpleNamespace(m=m, net=net, records=records, add=add, add_rows=add_rows, violated=violated,
+                              rows=rows, energy_row=energy_row, fleet_row=fleet_row, cap_rows=cap_rows,
+                              artificial=artificial, plugs=plugs, target=target, fleet_cap=fleet_cap, out=out)
         ip = integer_pricing(ctx, integer_pricing_seconds, start=sorted(dive_start) if dive_start else None,
                              **(integer_pricing_options or {}))
         summary['integer_pricing'] = dict(ip['summary'], columns_sha256_after=sha(out / 'columns.jsonl'))

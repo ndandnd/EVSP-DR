@@ -1,12 +1,15 @@
 """Integer-aware column generation (src/integer_pricing.py, --integer-pricing-seconds)."""
 import copy
+import hashlib
 import importlib.util
 import json
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -162,8 +165,13 @@ class IntegerInfeasiblePoolTests(unittest.TestCase):
             on, on_sel = run_fixture(tmp, 'on', seeds=infeasible_pool_seeds(), integer_pricing_seconds=30)
             log = json.loads((Path(tmp) / 'on' / 'integer_pricing_log.json').read_text())
             routes = json.loads((Path(tmp) / 'on' / 'integer_pricing_routes.json').read_text())
+            lines = (Path(tmp) / 'on' / 'columns.jsonl').read_bytes().splitlines(keepends=True)
+        # columns.jsonl is append-only: its first `columns` lines are still the certified pool
+        self.assertEqual(hashlib.sha256(b''.join(lines[:on['columns']])).hexdigest(), on['columns_sha256'])
+        self.assertGreater(len(lines), on['columns'])
         assert_certificate_equal(self, off, on)  # the heuristic never touches the LP certificate
         ip = on['integer_pricing']
+        self.assertNotIn('error', ip)
         self.assertTrue(ip['label'].startswith('HEURISTIC'))
         self.assertFalse(ip['initial']['feasible'])
         self.assertTrue(ip['final']['feasible'])
@@ -186,9 +194,24 @@ class IntegerInfeasiblePoolTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             on, on_sel = run_fixture(tmp, 'on', seeds=infeasible_pool_seeds(), integer_pricing_seconds=30,
                                      integer_pricing_options=dict(rep_columns='repair'))
+        self.assertNotIn('error', on['integer_pricing'])
         self.assertTrue(on['integer_pricing']['final']['feasible'])
         self.assertEqual({t for r in on_sel for t in r['trips']}, {0, 1, 2, 3})
         self.assertEqual(on['selected_plug_violations'], {})
+
+    def test_heuristic_failure_is_contained(self):
+        import integer_pricing as ip_module
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(
+                ip_module.IntegerPricer, 'repair_pricing', side_effect=RuntimeError('probe failure')):
+            on, on_sel = run_fixture(tmp, 'on', seeds=infeasible_pool_seeds(), integer_pricing_seconds=30)
+            saved = json.loads((Path(tmp) / 'on' / 'integer_pricing.json').read_text())
+        ip = on['integer_pricing']
+        self.assertIn('probe failure', ip['error'])
+        self.assertEqual(saved['error'], ip['error'])
+        self.assertFalse(ip['initial']['feasible'])  # best-so-far kept; it is infeasible, so no MIP start
+        self.assertEqual(on['fleet_stage']['status'], 3)  # the driver's pool MIP still ran
+        self.assertEqual(on_sel, [])
+        self.assertTrue(on['cg_pricing_certified'])
 
 
 class ContestedProblemTests(unittest.TestCase):
@@ -199,6 +222,7 @@ class ContestedProblemTests(unittest.TestCase):
             routes = json.loads((Path(tmp) / 'on' / 'integer_pricing_routes.json').read_text())
         assert_certificate_equal(self, off, on)
         ip = on['integer_pricing']
+        self.assertNotIn('error', ip)
         self.assertTrue(ip['initial']['feasible'])
         self.assertTrue(ip['final']['feasible'])
         self.assertEqual({t for r in routes for t in r['trips']}, {0, 1, 2, 3})
@@ -214,6 +238,7 @@ class ContestedProblemTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             on, on_sel = run_fixture(tmp, 'dive', dive_seconds=30, integer_pricing_seconds=30)
             self.assertEqual(on['dive']['state'], 'integral')
+            self.assertNotIn('error', on['integer_pricing'])
             self.assertEqual(on['integer_pricing']['initial']['origin'], 'dive')
             self.assertLessEqual(on['integer_pricing']['final']['cost'],
                                  2 * BUS_COST_KX + on['dive']['charging_cost'] + 1e-6)
@@ -222,10 +247,166 @@ class ContestedProblemTests(unittest.TestCase):
             res = run(net, Path(tmp) / 'energy', target=60.0, fleet_cap=2, cg_seconds=120, mip_seconds=20,
                       seeds=infeasible_pool_seeds(), integer_pricing_seconds=30)
             sel = json.loads((Path(tmp) / 'energy' / 'selected_routes.json').read_text())
+        self.assertNotIn('error', res['integer_pricing'])
         self.assertTrue(res['integer_pricing']['final']['feasible'])
         self.assertGreaterEqual(sum(r['terminal_energy_kwh'] for r in sel), 60.0 - 1e-9)
         self.assertEqual({t for r in sel for t in r['trips']}, {0, 1, 2, 3})
         self.assertEqual(res['selected_plug_violations'], {})
+
+
+class RepairPricingDualsTests(unittest.TestCase):
+    """White-box checks of [REP-CG_ql] (M&R l.1193) through the driver hook on the infeasible-pool fixture.
+
+    The hook is replaced by a probe that builds IntegerPricer on the real ctx, records every pricer
+    call and RMP re-solve, and runs repair_pricing for chosen partial solutions. A sign error in
+    γ·ū vs β, an inverted α update, a missing Theorem-1 surcharge or a broken β cap fails here.
+    """
+
+    GAMMA, BETA0 = 0.9, 0.5
+
+    def probe(self, partials, *, beta0=None):
+        import integer_pricing as ip_module
+        found = {}
+
+        def fake(ctx, seconds, *, start=None, **_options):
+            pricer = ip_module.IntegerPricer(
+                ctx, gamma=self.GAMMA, beta0=self.BETA0 if beta0 is None else beta0, rounds=3, batch_size=10,
+                rep_seconds=5.0, rep_columns='pool', max_per_size=10, seed=0, threads=1)
+            calls, resolves = [], []
+            batch, resolve = ctx.net.capacity_terminal_batch, pricer.resolve_lp
+
+            def recording_batch(trip_duals, cap_duals, **kw):
+                calls.append(dict(trip=dict(trip_duals), cap=dict(cap_duals), terminal=kw['terminal_dual'],
+                                  route=kw['route_dual'], resolve=len(resolves) - 1))
+                return batch(trip_duals, cap_duals, **kw)
+
+            def recording_resolve():
+                duals = resolve()
+                resolves.append(duals)
+                return duals
+
+            ctx.net.capacity_terminal_batch = recording_batch
+            pricer.resolve_lp = recording_resolve
+            try:
+                runs = []
+                for partial in partials:
+                    log, first_call, first_resolve = {}, len(calls), len(resolves)
+                    generated = pricer.repair_pricing(partial, time.monotonic() + 60, log)
+                    runs.append(dict(partial=partial, log=log, generated=generated,
+                                     calls=calls[first_call:], s_duals=resolves[first_resolve]))
+                    pricer.pool.sync()  # grow the [REP] model incrementally, as the LNS does
+                fresh = ip_module.PoolMIP(ctx, 1)
+                found.update(runs=runs, resolves=resolves, records=list(ctx.records), plugs=dict(ctx.plugs),
+                             pool=pool_rows(pricer.pool), fresh=pool_rows(fresh))
+                fresh.dispose()
+            finally:
+                del ctx.net.capacity_terminal_batch  # back to the class method
+                pricer.pool.dispose()
+            return dict(summary=dict(label='HEURISTIC probe'), incumbent=None, history=[])
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(ip_module, 'integer_pricing', fake):
+            net = CapacityTerminalNetwork(contested_problem(), flat_prices(), plugs=PLUGS, **KW)
+            from run_capacity_terminal_cg import run
+            run(net, Path(tmp) / 'probe', target=0.0, fleet_cap=2, cg_seconds=120, mip_seconds=20,
+                seeds=infeasible_pool_seeds(), integer_pricing_seconds=30)
+        self.net_g, self.charge_kw = net.g, net.charge_kw
+        self.price_max = max(float(p) for curve in net.prices.values() for p in curve.values())
+        return found
+
+    @staticmethod
+    def s_trip(duals):
+        positive = [v for v in duals['trip'].values() if v > 1e-9]
+        return max(1.0, sum(positive) / len(positive))
+
+    def s_plug(self, duals):
+        return max([1e-3, self.charge_kw / 60.0 * self.price_max] + list(duals['plug'].values()))
+
+    def test_modified_duals_theorem1_and_alpha_update(self):
+        from integer_pricing import M_SATURATED
+        found = self.probe([[0], []])
+        records, g = found['records'], self.GAMMA
+        self.assertEqual(records[0]['trips'], [0, 1])  # seed (0,1)@A
+        # --- Ĵ = {(0,1)@A}: S = 1, trips 2, 3 uncovered, A's charging minutes saturated
+        run = found['runs'][0]
+        call, duals = run['calls'][0], run['s_duals']
+        saturated = {(s, m) for s, m, _c in records[0]['capacity_occupancy']}
+        self.assertTrue(saturated)
+        self.assertEqual(run['log']['uncovered'], [2, 3])
+        self.assertEqual(run['log']['saturated_minutes'], len(saturated))
+        for k in saturated:  # Theorem 1 static penalty on Î_p1
+            self.assertEqual(call['cap'][k], M_SATURATED)
+        for k, lam in duals['plug'].items():  # Î_p0, round 0: γ·λ̄ only (lazy β)
+            if k not in saturated:
+                self.assertAlmostEqual(call['cap'].get(k, 0.0), g * lam, places=9)
+        beta = self.BETA0 * self.s_trip(duals)
+        for t in (0, 1):  # Î_c1: γ·ū, no penalty (Theorem 1 needs no restriction on covered rows)
+            self.assertAlmostEqual(call['trip'][t], g * duals['trip'][t], places=6)
+        for t in (2, 3):  # Î_c0: γ·ū + β0
+            self.assertAlmostEqual(call['trip'][t], g * duals['trip'][t] + beta, places=6)
+        self.assertAlmostEqual(call['terminal'], g * duals['energy'], places=9)  # target 0: no β_E
+        self.assertAlmostEqual(call['route'], g * duals['fleet'], places=9)
+        self.assertTrue(run['generated'])
+        for i in run['generated']:  # every kept repair column respects Theorem 1
+            self.assertFalse(saturated & {(s, m) for s, m, _c in records[i]['capacity_occupancy']}, i)
+        self.assertIn([2, 3], [records[i]['trips'] for i in run['generated']])
+        # --- Ĵ = ∅: S = 2. Round 0's column covers N/S = 1/2 of what it should, so after the round
+        # β·3 on the trips it misses and on its plug minutes (use 1 > residual·N/S = 1/2), β/3 on the
+        # trips it covers (§4.2 l.1466-1474).
+        run = found['runs'][1]
+        self.assertEqual(run['log']['slots'], 2)
+        self.assertGreaterEqual(len(run['calls']), 2)
+        first = records[run['log']['rounds'][0]['column']]
+        duals0, duals1 = run['s_duals'], found['resolves'][run['calls'][1]['resolve']]
+        beta = self.BETA0 * self.s_trip(duals0)
+        second = run['calls'][1]
+        for t in (0, 1, 2, 3):
+            expected = beta / 3 if t in first['trips'] else beta * 3
+            self.assertAlmostEqual(second['trip'][t] - g * duals1['trip'].get(t, 0.0), expected, places=6)
+        beta_plug = self.BETA0 * self.s_plug(duals0)
+        for s, m, _c in first['capacity_occupancy']:
+            self.assertAlmostEqual(second['cap'][(s, m)] - g * duals1['plug'].get((s, m), 0.0),
+                                   3 * beta_plug, places=6)
+        # --- the incremental [REP] model equals one built from scratch on the grown pool
+        self.assertGreater(len(records), 20)
+        self.assertEqual(found['pool'], found['fresh'])
+
+    def test_dynamic_penalties_never_outbid_the_static_one(self):
+        from integer_pricing import BETA_SHARE, M_SATURATED
+        found = self.probe([[0], [], [2]], beta0=1e5)  # β0·s_trip ≈ 1e9 per trip without the cap
+        records = found['records']
+        for run in found['runs']:
+            saturated = {(s, m) for i in run['partial'] for s, m, _c in records[i]['capacity_occupancy']}
+            uncovered = run['log']['uncovered']
+            terms = len(uncovered) + (1 if run['log']['energy_gap_kwh'] > 1e-6 else 0)
+            for call in run['calls']:
+                duals = found['resolves'][call['resolve']]
+                incentive = sum(call['trip'][t] - self.GAMMA * duals['trip'].get(t, 0.0) for t in uncovered)
+                incentive += (call['terminal'] - self.GAMMA * duals['energy']) * self.net_g
+                if saturated:  # a route can never collect enough β to pay for one saturated minute
+                    self.assertLessEqual(incentive, BETA_SHARE * M_SATURATED * (1 + 1e-9))
+                    self.assertLessEqual(max(call['trip'][t] - self.GAMMA * duals['trip'].get(t, 0.0)
+                                             for t in uncovered), BETA_SHARE * M_SATURATED / terms * (1 + 1e-9))
+                for k, v in call['cap'].items():
+                    if k in saturated:
+                        self.assertEqual(v, M_SATURATED)
+                    else:
+                        self.assertLessEqual(v - self.GAMMA * duals['plug'].get(k, 0.0),
+                                             BETA_SHARE * M_SATURATED * (1 + 1e-9))
+            if saturated:
+                self.assertNotEqual(run['log']['stop'], 'no_admissible_column')
+
+
+def pool_rows(pool):
+    """Sorted (name, sense, rhs, [(column index, coefficient)]) rows of a PoolMIP (slacks dropped), objective."""
+    pool.m.update()
+    index = {v.index: i for i, v in enumerate(pool.x)}
+    rows = []
+    for c in pool.m.getConstrs():
+        expr = pool.m.getRow(c)
+        rows.append((c.ConstrName, c.Sense, c.RHS, sorted(
+            (index[expr.getVar(j).index], expr.getCoeff(j)) for j in range(expr.size())
+            if expr.getVar(j).index in index)))
+    return dict(rows=sorted(rows), obj=[v.Obj for v in pool.x])
 
 
 if __name__ == '__main__':
