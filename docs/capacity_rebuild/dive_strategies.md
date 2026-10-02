@@ -188,8 +188,9 @@ is a separate branch (`cap-ipcolgen`) and works with any dive start produced her
    blocked surcharges, in `ricard` an equality fleet row while `lagrangian()` still multiplies by
    `fleet_cap`, and a perturbed rhs). They are not valid lower bounds of the master. In the
    non-simple modes every row appended during the dive carries `in_dive: true`, so a reader can
-   drop them. `simple` stays bit-identical and does not tag them, as at `40c531a1`: there, every
-   row after `summary.last_iteration` belongs to the dive. The certificate is the one written to
+   drop them. The tags are written when the dive ends. `simple` stays bit-identical and does not
+   tag them, as at `40c531a1`. In `simple` mode, and in a run killed during the dive, every row
+   after `summary.last_iteration` belongs to the dive. The certificate is the one written to
    `summary.json` before the dive.
 6. **The MIP keeps its own feasibility.** The dive selection is only a MIP `Start`. The pool MIP
    still adds every touchable plug row and decides by itself. The summary also includes the
