@@ -60,6 +60,9 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
     pricing_s = lp_s = 0.0
     rows_added_total = 0
     center, best_bound = None, -math.inf  # Wentges stability center (trip, beta, gamma, plug duals)
+    # Relaxed-network hooks (optimistic_event_pricer); absent on the conservative network.
+    occupancy = getattr(net, 'column_occupancy', record_occupancy)
+    audit = getattr(net, 'audit_column', None) or (lambda record: audit_energy(net, record))
 
     def mix(a, b, alpha):
         trips = {t: alpha * a[0].get(t, 0.0) + (1 - alpha) * b[0].get(t, 0.0) for t in rows}
@@ -74,16 +77,16 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
         return value + fleet_cap * min(0.0, min_rc)
 
     def true_rc(record, point):
-        occ = record_occupancy(record)
+        occ = occupancy(record)
         return (record['cost'] - sum(point[0].get(t, 0.0) for t in record['trips'])
                 - point[1] * record['terminal_energy_kwh'] - point[2]
                 + sum(point[3].get(k, 0.0) * c for k, c in occ.items()))
 
     def add(record):
-        record = audit_energy(net, dict(record))
+        record = audit(dict(record))
         if not record['trips'] or len(set(record['trips'])) != len(record['trips']):
             raise RuntimeError('Empty or repeated-trip route')
-        occ = {k: v for k, v in record_occupancy(record).items() if plugs.get(k[0]) is not None}
+        occ = {k: v for k, v in occupancy(record).items() if plugs.get(k[0]) is not None}
         key = (frozenset(record['trips']), record['terminal_energy_kwh'], record['cost'],
                tuple(sorted(occ.items())))
         if key in seen:
@@ -317,6 +320,11 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
         for i in fixed:
             variables[i].LB = 0.0
         save(out / 'summary.json', summary)
+    if mip_seconds <= 0:  # bound-only runs (run_optimistic_bound): no pool MIP
+        summary['mip'] = 'skipped'
+        save(out / 'summary.json', summary)
+        m.dispose()
+        return summary
     # MIP: every plug row whose column total could exceed its plug count.
     add_rows([k for k, items in incidence.items()
               if k not in cap_rows and sum(c for _v, c in items) > plugs[k[0]]])

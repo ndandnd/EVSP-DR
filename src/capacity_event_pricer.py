@@ -484,7 +484,7 @@ class CapacityTerminalNetwork(TerminalEnergyNetwork):
             if key in seen:
                 continue
             seen.add(key)
-            occ = record_occupancy(record)
+            occ = getattr(self, 'column_occupancy', record_occupancy)(record)  # subclass hook
             surcharge = sum(cap_duals.get((s, m), 0.0) * k for (s, m), k in occ.items())
             objective_cost = record['cost'] if objective == 'combined-cost' else record['cost'] - BUS_COST_KX
             recomputed = (objective_cost - sum(trip_duals.get(t, 0) for t in record['trips'])
