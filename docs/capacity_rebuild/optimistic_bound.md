@@ -92,8 +92,8 @@ These follow de Vos's rule "rounds SoC values up" (line 797).
 
 * **Node invariant.** Along the image of a continuous route, `grid[L_k] >= sigma_k`, where
   `sigma_k` is the true SOC at the start of trip k. This is an inequality only. The excess can build
-  up along direct arcs, just as the conservative floors build up a deficit (de Vos line 1479 and
-  following: "the SoC is rounded down ... adds up to 64 percentage points"). The proof does not
+  up along direct arcs, just as the conservative floors build up a deficit (de Vos lines
+  1482-1486: "the SoC is rounded down ... adds up to 64 percentage points"). The proof does not
   assume the excess stays below one grid step.
 * **Minimum landing energy.** `E_opt(L')` is the least energy with which *any* continuous duty
   that arrives with SOC at most `a_hat` could end up in level `L'`, that is, with
@@ -136,7 +136,7 @@ exact old code path. A test checks this bit-identity against the base commit (Se
   * `audit = getattr(net, 'audit_column', None) or audit_energy`, which replaces physical replay for
     optimistic columns;
   * `mip_seconds <= 0` skips the pool MIP. Default runs use 3600 and are unaffected. A
-    `TimeLimit=0` MIP would make `ObjBound` unreadable.
+    budget of 0 would otherwise still run a MIP, on columns that are not schedules.
 
 ### 4.4 Occupancy relaxation (strict midpoint)
 
@@ -373,8 +373,9 @@ Local CLI smoke on real data structures: the first 8 trips of `data/Practice_2bu
   * Each charge undercounts by up to `(sigma_j - grid[L'-1]) + (a_hat - a)`.
   * Each window loses up to about one plug minute at each end (strict midpoint).
   * The discretization part therefore also contains the relaxation's own slack. On the 2.5 kWh
-    fixture grid the pricing-level slack observed in the tests is about 0.1-0.7 cost units per
-    route, against 2-8 units for the conservative graph's excess.
+    fixture grid (soc_step 2.5) the pricing-level slack observed in the tests is about 0.1-0.7
+    cost units per route; the conservative graph's excess over the continuous rc is about
+    0.15-0.95 at soc_step 2.5 and 2-8 at soc_step 30.
 * **Numerics.**
   * Window candidates are evaluated at `m + 0.5` inside the excluded `TOL = 1e-9` band, so the
     computed minimum can exceed the exact infimum by at most `TOL * price * charge_kw / 60`, about

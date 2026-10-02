@@ -22,12 +22,10 @@ import argparse
 import gc
 import json
 import math
-import sys
 import time
 from pathlib import Path
 
 # Importing the conservative runner first applies --start-fee to config before any pricer module.
-import run_capacity_terminal_cg as capacity_runner  # noqa: E402
 from run_capacity_terminal_cg import DEFAULT_PLUGS, run  # noqa: E402
 import config  # noqa: E402
 from audit_giro_known_columns import build_problem, HORIZON_MIN  # noqa: E402
