@@ -257,7 +257,8 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
                                'MIP_finite_pool_only',
                    lp_seconds=lp_s, pricing_seconds=pricing_s,
                    columns_sha256=sha(out / 'columns.jsonl') if records else None)
-    summary['master_trip_rows'] = 'partition (= 1)' if partition else 'cover (>= 1)'
+    if partition:  # covering summaries stay byte-identical to earlier runs
+        summary['master_trip_rows'] = 'partition (= 1)'
     if certified:
         summary['weighted_full_graph_capacity_lp_lower_bound'] = (
             last['rmp_objective'] + fleet_cap * min(0.0, last['min_reduced_cost']))
