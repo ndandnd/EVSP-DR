@@ -4,6 +4,7 @@ import math
 import random
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -151,6 +152,58 @@ class AlphaRuleTests(unittest.TestCase):
             self.assertAlmostEqual(point[1], 1 - a)
             self.assertAlmostEqual(point[3][(BA, 3)], (1 - a) * 2.0)
 
+    def test_smoothed_success_is_not_reported_exact(self):
+        """A smoothed pass that finds a truly negative column ends the iteration WITHOUT an exact
+        pass: the flag must say so (the driver's duplicate rule and certificate rely on it) and the
+        batch must carry the TRUE reduced cost, not the smoothed one."""
+        s = Stabilizer(trips=(0, 1), target=0.0, fleet_cap=2, plugs={BA: 1})
+        true = ({0: 10.0, 1: 10.0}, 1.0, 0.0, {(BA, 3): 2.0})
+        seen = []
+
+        def price_at(point):
+            seen.append(point)
+            return [{'rc': -1.0, 'record': record([0], 0.0)}]   # true rc = 0 - 10 - 1 * 0 - 0 = -10
+        s.center, s.best_bound, s.alpha = ({0: 0.0, 1: 0.0}, 0.0, 0.0, {}), -1e9, 0.8
+        batch, info, exact = s.price(true, price_at, 'auto', 1e-6, plug_keys=[(BA, 3)])
+        self.assertFalse(exact)
+        self.assertFalse(info['smoothing_exact_pass'])
+        self.assertEqual(len(seen), 1)
+        self.assertIsNot(seen[0], true)
+        self.assertEqual(info['smoothing_passes'], 1)
+        self.assertAlmostEqual(batch[0]['rc'], -10.0)
+        # the legacy fixed-alpha path reports the same
+        s2 = Stabilizer(trips=(0, 1), target=0.0, fleet_cap=2, plugs={BA: 1})
+        s2.center, s2.best_bound = ({0: 0.0, 1: 0.0}, 0.0, 0.0, {}), -1e9
+        batch, _info, exact = s2.price(true, price_at, 0.5, 1e-6)
+        self.assertFalse(exact)
+        self.assertAlmostEqual(batch[0]['rc'], -10.0)
+
+    def test_deadline_ends_mispricing_sequence_on_true_duals(self):
+        """Past the CG deadline the alpha~ walk (here ceil(1/0.05) = 20 calls) is cut short: the
+        next call prices the true duals, so the iteration still ends on an exact pass."""
+        s = Stabilizer(trips=(0, 1), target=0.0, fleet_cap=2, plugs={BA: 1})
+        true = ({0: 10.0, 1: 10.0}, 1.0, 0.0, {(BA, 3): 2.0})
+        seen = []
+
+        def price_at(point):
+            seen.append(point)
+            return []
+        s.center, s.best_bound, s.alpha = ({0: 0.0, 1: 0.0}, 0.0, 0.0, {}), -1e9, 0.95
+        batch, info, exact = s.price(true, price_at, 'auto', 1e-6, plug_keys=[(BA, 3)],
+                                     deadline=time.monotonic() - 1.0)
+        self.assertTrue(exact)
+        self.assertEqual(len(seen), 2)               # the alpha_t pass, then the true-dual pass
+        self.assertIs(seen[-1], true)
+        self.assertTrue(info['smoothing_deadline_exact'])
+        self.assertEqual(info['smoothing_passes'], 2)
+        # without a deadline the same state walks the full schedule
+        seen.clear()
+        s.center, s.best_bound, s.alpha = ({0: 0.0, 1: 0.0}, 0.0, 0.0, {}), -1e9, 0.95
+        _batch, info, exact = s.price(true, price_at, 'auto', 1e-6, plug_keys=[(BA, 3)])
+        self.assertTrue(exact)
+        self.assertEqual(len(seen), 20)
+        self.assertNotIn('smoothing_deadline_exact', info)
+
     def test_cli_parsers_and_partial_add(self):
         self.assertEqual(parse_smoothing('auto'), 'auto')
         self.assertEqual(parse_smoothing('0.5'), 0.5)
@@ -174,6 +227,62 @@ class AlphaRuleTests(unittest.TestCase):
         added.clear()
         self.assertEqual(add_columns(batch, add, 1e-6, None), 3)
         self.assertEqual(added, ['a', 'b', 'c'])
+
+
+class DirectionalSmoothingTests(unittest.TestCase):
+    """Pessoa et al. Table 2 (l.678-686) computed by hand: K = 1, E = 0, trips {0, 1}, one plug row A:10."""
+
+    def setUp(self):
+        self.s = Stabilizer(trips=(0, 1), target=0.0, fleet_cap=1, plugs={BA: 1}, directional=True)
+        self.keys = [(BA, 10)]
+        self.pi_in = ({0: 0.0, 1: 0.0}, 0.0, 0.0, {})
+
+    def assertPoint(self, got, expected):
+        self.assertEqual(set(got[0]), set(expected[0]))
+        for t in expected[0]:
+            self.assertAlmostEqual(got[0][t], expected[0][t])
+        self.assertAlmostEqual(got[1], expected[1])
+        self.assertAlmostEqual(got[2], expected[2])
+        self.assertEqual(set(got[3]), set(expected[3]))
+
+    def test_rotation_step_length_and_projection(self):
+        # centre column covers trip 0, returns 0 kWh, no plug: g_in = (0, 1 | 0 | 0 | A10: -1), |g_in| = sqrt 2
+        self.s.center_column = record([0], 0.0)
+        pi_out = ({0: 2.0, 1: 2.0}, 0.0, 0.0, {})      # d = (2, 2, 0, 0, 0), |d| = 2 sqrt 2, g.d = 2
+        point, beta = self.s.directional_point(self.pi_in, pi_out, 0.5, self.keys)
+        self.assertAlmostEqual(beta, 0.5)               # cos gamma = 2 / (sqrt 2 * 2 sqrt 2)
+        # pi_g = pi_in + g |d|/|g| = (0, 2 | 0 | 0 | -2); rho = (pi_g + pi_out)/2 = (1, 2 | 0 | 0 | -1)
+        # |pi~ - pi_in| = |(1, 1)| = sqrt 2; |rho - pi_in| = sqrt 6 -> step 1/sqrt 3; lambda < 0 projected away
+        r3 = 1 / math.sqrt(3)
+        self.assertPoint(point, ({0: r3, 1: 2 * r3}, 0.0, 0.0, {}))
+
+    def test_projection_clips_positive_fleet_dual(self):
+        # no centre column (min rc >= 0): g_in = b = (1, 1 | E=0 | K=1 | -P=-1), |g_in| = 2
+        self.s.center_column = None
+        pi_out = ({0: 4.0, 1: 3.0}, 0.0, 0.0, {})      # d = (4, 3, ...), |d| = 5, g.d = 7 -> beta = 7/10
+        point, beta = self.s.directional_point(self.pi_in, pi_out, 0.5, self.keys)
+        self.assertAlmostEqual(beta, 0.7)
+        # pi_g = pi_in + g * 5/2 = (2.5, 2.5 | 0 | 2.5 | -2.5)
+        # rho = 0.7 pi_g + 0.3 pi_out = (2.95, 2.65 | 0 | 1.75 | -1.75)   (beta weights pi_g, not pi_out)
+        # step = |pi~ - pi_in| / |rho - pi_in| = 2.5 / sqrt(21.85); gamma = 1.75 step > 0 is clipped to 0
+        # (fleet row is <=) and the negative plug dual is dropped
+        step = 2.5 / math.sqrt(2.95 ** 2 + 2.65 ** 2 + 2 * 1.75 ** 2)
+        self.assertPoint(point, ({0: 2.95 * step, 1: 2.65 * step}, 0.0, 0.0, {}))
+
+    def test_obtuse_angle_falls_back_to_wentges(self):
+        self.s.center_column = record([0], 0.0)        # g_in = (0, 1 | 0 | 0 | -1)
+        pi_out = ({0: 2.0, 1: 0.0}, 0.0, 0.0, {})      # g.d = 0 -> beta = cos 90 deg = 0
+        point, beta = self.s.directional_point(self.pi_in, pi_out, 0.5, self.keys)
+        self.assertEqual(beta, 0.0)
+        self.assertPoint(point, self.s.mix(self.pi_in, pi_out, 0.5))
+        self.assertPoint(point, ({0: 1.0, 1: 0.0}, 0.0, 0.0, {}))
+
+    def test_run_rejects_directional_without_auto(self):
+        from run_capacity_terminal_cg import run
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError):
+                run(None, Path(tmp) / 'x', target=0.0, fleet_cap=1, cg_seconds=1, mip_seconds=1,
+                    smoothing=0.5, directional=True)
 
 
 class SupergradientTests(unittest.TestCase):
@@ -248,6 +357,14 @@ class AutoSmoothingCGTests(unittest.TestCase):
                                            ref['weighted_full_graph_capacity_lp_lower_bound'], places=5, msg=msg)
                     self.assertEqual(res['selected_plug_violations'], {}, msg)
                     hist = json.loads((out / 'iterations.json').read_text())
+                    # every Lagrangian bound recorded (smoothed, directional or exact points) is a
+                    # valid lower bound on the certified LP and the incumbent never decreases
+                    lp = ref['last_iteration']['rmp_objective']
+                    bounds = [h['lagrangian_bound'] for h in hist if h.get('lagrangian_bound') is not None]
+                    self.assertTrue(bounds, msg)
+                    for b in bounds:
+                        self.assertLessEqual(b, lp + 1e-6 * max(1.0, abs(lp)), msg)
+                    self.assertTrue(all(b2 >= b1 for b1, b2 in zip(bounds, bounds[1:])), msg)
                     last = [h for h in hist if 'min_reduced_cost' in h][-1]
                     if kw.get('smoothing') == 'auto' and last['phase'] == 'combined-cost':
                         # the certificate was issued on a true-dual pricing pass
@@ -276,8 +393,8 @@ class AutoSmoothingCGTests(unittest.TestCase):
         original = Stabilizer.price
         state = {'calls': 0, 'record': None, 'injected': False}
 
-        def patched(self, true, price_at, mode, rc_eps, plug_keys=()):
-            batch, info, exact = original(self, true, price_at, mode, rc_eps, plug_keys)
+        def patched(self, true, price_at, mode, rc_eps, plug_keys=(), deadline=None):
+            batch, info, exact = original(self, true, price_at, mode, rc_eps, plug_keys, deadline)
             state['calls'] += 1
             if state['record'] is None and batch:
                 state['record'] = batch[0]['record']

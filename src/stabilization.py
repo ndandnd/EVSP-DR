@@ -41,6 +41,7 @@ Exactness: every smoothed pass is only used to *find* columns; columns are filte
 reduced cost, and the CG may only stop on a pass that priced the true LP duals (``exact`` flag).
 """
 import math
+import time
 
 ALPHA0_AUTO = 0.5  # Pessoa et al. 2018 (v4 preprint, experiments): auto-adaptive schedule starts at alpha_0 = 0.5
 
@@ -239,15 +240,17 @@ class Stabilizer:
         return project(axpy(pi_in, step, r), self.trips), beta
 
     # -- pricing --
-    def price(self, true, price_at, mode, rc_eps, plug_keys=()):
+    def price(self, true, price_at, mode, rc_eps, plug_keys=(), deadline=None):
         """One CG pricing step.  Returns ``(batch, info, exact)``.
 
         ``batch``: items whose ``rc`` is the TRUE reduced cost, sorted ascending (an exact pass may
         return a single non-negative item, like the pricer).  ``info``: keys merged into the
         iteration history.  ``exact``: the last pricing call used the true LP duals ``true``.
+        ``deadline`` (``time.monotonic()`` value, ``auto`` only): once passed, a mis-pricing
+        sequence jumps straight to its true-dual pass instead of walking the alpha~ schedule.
         """
         if mode == 'auto':
-            return self._price_auto(true, price_at, rc_eps, plug_keys)
+            return self._price_auto(true, price_at, rc_eps, plug_keys, deadline)
         return self._price_fixed(true, price_at, mode, rc_eps)
 
     def _price_fixed(self, true, price_at, smoothing, rc_eps):
@@ -272,7 +275,7 @@ class Stabilizer:
         self.force_exact = False
         return batch, dict(smoothing_mispriced=mispriced, lagrangian_bound=self.best_bound), exact
 
-    def _price_auto(self, true, price_at, rc_eps, plug_keys):
+    def _price_auto(self, true, price_at, rc_eps, plug_keys, deadline=None):
         def evaluate(point):
             batch = price_at(point)
             min_rc = batch[0]['rc'] if batch else 0.0
@@ -296,6 +299,11 @@ class Stabilizer:
         improved = None  # (bound, point, column) of the best point priced in this sequence
         while True:
             a = alpha_t if k == 1 else misprice_alpha(alpha_t, k)
+            if k > 1 and a > 0.0 and deadline is not None and time.monotonic() >= deadline:
+                # CG time is up: a long alpha~ walk (ceil(1/(1-alpha_t)) calls) would overrun the
+                # budget, so end the sequence on the true duals (keeps the exact-pass guarantee).
+                a = 0.0
+                info['smoothing_deadline_exact'] = True
             exact = a <= 0.0
             if exact:
                 point = true

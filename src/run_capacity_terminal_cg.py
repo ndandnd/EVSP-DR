@@ -39,6 +39,8 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
         partial_pricing=None, directional=False):
     # smoothing: 0 = off, alpha in (0, 1) = fixed Wentges, 'auto' = Pessoa et al. self-adjusting (stabilization.py)
     # partial_pricing: None = add every negative column of the batch, N = stop after N new columns
+    if directional and smoothing != 'auto':
+        raise ValueError('directional smoothing requires smoothing="auto"')
     import gurobipy as gp
     out = Path(out)
     out.mkdir(parents=True, exist_ok=False)
@@ -179,7 +181,8 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
                     return net.capacity_terminal_batch(point[0], {**point[3], **blocked}, terminal_dual=point[1],
                                                        route_dual=point[2], objective=phase, limit=batch_size)
                 batch, info, exact_pass = stabilizer.price(true, price_at, smoothing, rc_eps,
-                                                           plug_keys=cap_rows.keys() if smoothing == 'auto' else ())
+                                                           plug_keys=cap_rows.keys() if smoothing == 'auto' else (),
+                                                           deadline=deadline)
                 pricing_stats = dict(net.last_stats, **info)
             else:
                 cap_duals = {}

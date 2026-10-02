@@ -18,6 +18,12 @@ Driver hook: `src/run_capacity_terminal_cg.py`. Tests: `tests/test_stabilization
      mis-pricing schedule applies. The k-th pricing call of the sequence uses
      `alpha~_k = [1 - k (1 - alpha_t)]^+` with `pi_in` held fixed, so after `ceil(1/(1-alpha_t))`
      calls the true duals are priced.
+   - Deadline guard (not in the paper): once the CG deadline (`--cg-seconds`) has passed, a
+     mis-pricing sequence skips the rest of the alpha~ walk and prices the true duals on its next
+     call. Without it, a sequence at `alpha_t` close to 1 (`f_incr` approaches 1 asymptotically)
+     could overrun the budget by `ceil(1/(1-alpha_t))` pricing calls, i.e. minutes at 1.5-4 s per
+     call. The iteration still ends on an exact pass; the history records
+     `smoothing_deadline_exact`.
 2. **Directional smoothing** (`--directional-smoothing`, only with `auto`). This is Pessoa et al.
    Table 2. The in-out direction is rotated toward the ascent direction `g_in`, the supergradient at
    the centre, with weight `beta = cos(angle(g_in, pi_out - pi_in))`. The step length is the Wentges
@@ -27,7 +33,11 @@ Driver hook: `src/run_capacity_terminal_cg.py`. Tests: `tests/test_stabilization
    taken from the rc-sorted pricing batch, most negative first. Duplicates do not count. A bare flag
    or `auto` sets `N` = the minimum finite plug count; with `DEFAULT_PLUGS` that is 1. The pricing
    problem (the shortest path and the batch extraction) is unchanged and exact; only the number of
-   columns *added* changes.
+   columns *added* changes. Strictly, this is a cap on the columns added per iteration. It is not
+   partial pricing in the usual CG sense (pricing only some subproblems, or stopping the pricing
+   algorithm early), and it does not reduce the time per pricing call. On the toy fixtures, the
+   bare-flag default (`N = 1`) is the slowest arm (see the table below), so pilots should state
+   `N` explicitly.
 4. **Refactor.** The fixed-alpha Wentges code (`mix`, `lagrangian`, `true_rc`, centre update and
    exact fallback) moved from the driver into `Stabilizer._price_fixed`. It is unchanged for numeric
    `alpha`, including `0` (off). A frozen copy of the pre-refactor driver,
@@ -137,6 +147,10 @@ vectors give `g . d = -1` (so `alpha` goes 0.5 -> 0.55) and `g . d = +1` (so `al
   forced to price the true duals (`forced_exact_pass` in the history) before any certificate. This
   changes behaviour only in that previously unsound case. Test:
   `test_duplicate_only_smoothed_pass_forces_exact_pass`.
+- **Deadline guard.** Past the deadline, the guard only replaces the remaining smoothed calls of a
+  mis-pricing sequence by the true-dual call that would have ended it anyway, so the exact-pass
+  guarantee and the certificate are unchanged. Test:
+  `test_deadline_ends_mispricing_sequence_on_true_duals`.
 - **Convergence.** Every alpha in the schedule lies in `[0, 1)` (`f_incr` never reaches 1), and the
   mis-pricing schedule reaches `alpha~ = 0` in at most `ceil(1/(1-alpha_t))` calls. Pessoa Prop. 2
   (l.530-537) therefore gives finite convergence. Directional smoothing is switched off inside a
@@ -154,6 +168,20 @@ vectors give `g . d = -1` (so `alpha` goes 0.5 -> 0.55) and `g . d = +1` (so `al
   - `iterations.json`, `summary.json`, `dive.json` and `selected_routes.json`, field by field
     (wall-clock fields excluded);
   - the returned summaries.
+
+  The adversarial review repeated this check against the driver taken straight from git
+  (`git show 40c531a1:src/run_capacity_terminal_cg.py`), not the frozen copy. It used 9 further
+  configurations, all identical: staggered fixtures with 6 buses (targets 0 and 300 kWh) and 8 buses,
+  alpha in {0, 0.3, 0.8}, each with the dive.
+- **Bound validity.** `L(pi)` is a valid lower bound at any sign-feasible point, including smoothed
+  and directional ones. `mix` keeps the signs, and `project` restores them after the directional
+  rotation. `test_auto_smoothing_reaches_same_certified_lp` asserts that every recorded
+  `lagrangian_bound` is at most the certified LP value and never decreases. The
+  `DirectionalSmoothingTests` recompute Table 2 by hand. One of their cases has `beta = 0.7`, so a
+  swap of `pi_g` and `pi_out` in Step 3 is detected; another checks that a positive fleet dual is
+  clipped to 0. `test_smoothed_success_is_not_reported_exact` checks that a smoothed pass that finds
+  a column is reported as non-exact and returns the true reduced cost. The duplicate-only rule
+  depends on that flag.
 - **Heuristic labels.** The alpha and beta schedules are heuristic search controls (Pessoa l.601:
   "The functions that we use for increasing and decreasing alpha are heuristic"). They decide only
   where columns are searched for, never what is certified.
@@ -168,13 +196,15 @@ vectors give `g . d = -1` (so `alpha` goes 0.5 -> 0.55) and `g . d = +1` (so `al
 | `--partial-pricing [N\|auto]` | off | Add at most N new columns per iteration; bare flag or `auto` = minimum finite plug count |
 
 `run(...)` gains the keyword arguments `partial_pricing=None` and `directional=False`. The
-`smoothing` argument also accepts `'auto'`.
+`smoothing` argument also accepts `'auto'`. `run(directional=True)` with a numeric `smoothing`
+raises `ValueError`, matching the CLI check.
 
 New history fields in `iterations.json`:
 
 - With `auto`: `smoothing_alpha` (the `alpha_t` used), `smoothing_alpha_next`, `smoothing_passes`
   (pricing calls this iteration), `smoothing_exact_pass`, `smoothing_subgradient_inner`,
-  `smoothing_first_point_exact`, and `directional_beta` (directional only).
+  `smoothing_first_point_exact`, `smoothing_deadline_exact` (only when the deadline guard fired),
+  and `directional_beta` (directional only).
 - With partial pricing: `columns_added`.
 - `forced_exact_pass` when the duplicate-only rule fires.
 
