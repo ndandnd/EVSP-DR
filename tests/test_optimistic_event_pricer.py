@@ -460,15 +460,14 @@ class CostTieTests(unittest.TestCase):
         free = net.capacity_terminal_batch(self.ALPHA, {})  # without duals the tie may keep A
         self.assertAlmostEqual(free[0]['rc'], got[0]['rc'], places=6)
 
-    @unittest.expectedFailure
-    def test_base_conservative_pricer_tie_bug(self):
-        """KNOWN BASE BUG (40c531a1, CapacityTerminalNetwork._finalize_source keeps capacitated
-        alternatives only if c < floor): on a tie the packed arc stores the capacitated action, the
-        arc is never re-costed, and capacity_terminal_batch raises 'capacity pricing cost mismatch'.
-        Reproduced on a real 16-trip instance with a time-only tariff.  Fix: keep ties (c <= floor),
-        as OptimisticCapacityNetwork._finalize_source does.  Remove this decorator once fixed."""
+    def test_base_conservative_pricer_tie_regression(self):
+        """Regression for the base tie bug fixed in 2e827c7b (CapacityTerminalNetwork._finalize_source
+        used to keep capacitated alternatives only if c < floor): on a tie the packed arc stored the
+        capacitated action, was never re-costed, and capacity_terminal_batch raised 'capacity pricing
+        cost mismatch'.  Ties are now kept, so pricing must succeed and match the optimistic network."""
         net = CapacityTerminalNetwork(tie_problem(), same_prices(), plugs=PLUGS, **KW)
-        net.capacity_terminal_batch(self.ALPHA, self.DUALS)
+        got = net.capacity_terminal_batch(self.ALPHA, self.DUALS)  # raises on a pricing/record mismatch
+        self.assertTrue(got)
 
 
 class OptimisticRelaxationTests(unittest.TestCase):
