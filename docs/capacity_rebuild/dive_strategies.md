@@ -138,7 +138,7 @@ is a separate branch (`cap-ipcolgen`) and works with any dive start produced her
    infeasible child (artificials re-admitted), restores, and checks the following:
    * every variable bound, artificial UB, fleet sense/rhs, trip rhs and the constraint count are
      equal to before;
-   * the re-optimised parent LP value is equal to 1e-9.
+   * the re-optimised parent LP value is equal to within 1e-9.
 
    The columns and plug rows that a subtree generates are kept, as in Sadykov (the pool G is never
    shrunk). After a backtrack, the next sibling is chosen from the parent's stored LP solution, as
@@ -147,7 +147,12 @@ is a separate branch (`cap-ipcolgen`) and works with any dive start produced her
    return energy ≥ target, and plug load ≤ plugs at every minute of every recorded occupancy. A leaf
    reached by a time-limited CG can be integral while violating a plug row that has not been
    generated yet. Such a leaf counts as a failed node and is not recorded.
-5. **The MIP keeps its own feasibility.** The dive selection is only a MIP `Start`. The pool MIP
+5. **Dive-time `iterations.json` rows are not bounds.** `cg_loop` keeps appending
+   `lagrangian_bound` while it runs inside the dive. Those values include the blocked surcharges
+   and, in `ricard`, an equality fleet row, while `lagrangian()` still multiplies by `fleet_cap`.
+   They are not valid lower bounds. This was already true of `simple`. The certificate is the one
+   written to `summary.json` before the dive.
+6. **The MIP keeps its own feasibility.** The dive selection is only a MIP `Start`. The pool MIP
    still adds every touchable plug row and decides by itself. The summary also includes the
    independent audit of the dive selection (`dive.audit`, empty when the selection is feasible).
 
@@ -163,7 +168,12 @@ an explicit `dive_mode='simple'`. It compares, after stripping timing keys:
 * `dive.json`;
 * the SHA-256 of `columns.jsonl`, `dive_selected_routes.json` and `selected_routes.json`.
 
-The comparison target is a golden file captured by running the unmodified `40c531a1` code. The four
+The comparison target is a golden file captured by running the unmodified `40c531a1` code
+(Gurobi 12.0.1, Method = 1, Threads = 1, macOS arm64). A different Gurobi build can choose a
+different LP vertex, and that alone can make the test fail. In that case, regenerate the golden
+before treating the failure as a code change. Check out `40c531a1`, run its `run()` on the four
+`GOLDEN_CASES` of the test, strip the timing keys with `_strip`, and hash the three JSON files with
+`_sha`. The four
 cases are:
 
 * contested, steps 0;
@@ -259,6 +269,8 @@ even when the dive itself fails.
   surcharges in pricing, so it is not a valid bound.
 * Restart subsets come from a seeded RNG, so repeated cells with the same seed are reproducible.
   Different seeds give different restarts.
+* The Ricard fleet-count branch is tested only on the synthetic odd-cycle pool. Every fixture with
+  real pricing has an integral LP route weight.
 * All local tests use small synthetic instances: the contested 2-bus fixture, 3- and 4-bus
   multi-pair fixtures, and fixed-pool masters. Performance on the 62-trip k5 cells is untested
   until the cluster pilot runs.

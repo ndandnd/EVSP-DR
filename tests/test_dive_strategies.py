@@ -1,6 +1,8 @@
 """Tests for src/dive_strategies.py (--dive-mode simple|lds|strong|ricard).
 
-* 'simple' is bit-identical to the inline dive of 40c531a1 (golden file captured from that commit).
+* 'simple' is bit-identical to the inline dive of 40c531a1 (golden file captured from that commit with
+  Gurobi 12.0.1, Method=1, Threads=1 on macOS arm64; another Gurobi build may pick another LP vertex --
+  regenerate from 40c531a1 with GOLDEN_CASES/_strip/_sha before reading a mismatch as a code change).
 * every mode returns an integral, plug-feasible selection on contested_problem;
 * on multi_problem(4, 56, a_only=(0, 2)) with theta=0.5 the simple dive fixes three columns at 0.5
   and ends with big-M artificials; LDS backtracks and finds the optimum, as do strong and ricard;
