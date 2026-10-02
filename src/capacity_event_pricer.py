@@ -117,7 +117,10 @@ class CapacityTerminalNetwork(TerminalEnergyNetwork):
                 continue
             free = [(c, a) for c, cap, a in options if not cap]
             floor = min((c for c, _a in free), default=math.inf)
-            keep = [(c, a) for c, cap, a in options if cap and c < floor - 1e-12]
+            # Keep ties too: under station-uniform tariffs a capacitated charge often costs exactly the
+            # same as a capacity-free one, and the packed arc's tie-break may store the capacitated
+            # one as its winner; it must then be re-costable when its plug minutes get duals.
+            keep = [(c, a) for c, cap, a in options if cap and c <= floor + 1e-9]
             if not keep:
                 continue
             recipe = self._action_recipe(min(free, key=lambda x: x[0])[1]) if free else -1

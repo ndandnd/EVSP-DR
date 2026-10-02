@@ -29,6 +29,13 @@ from capacity_event_pricer import CapacityTerminalNetwork, record_occupancy  # n
 from config import BUS_COST_KX, CHARGING_STATIONS  # noqa: E402
 from run_terminal_energy_cg import audit_energy, save, sha, NO_SELECTION_EXIT  # noqa: E402
 from utils_v2 import load_station_hourly_prices  # noqa: E402
+import capacity_event_pricer  # noqa: E402
+import event_pricer_network  # noqa: E402
+import expanded_path_realization  # noqa: E402
+
+# run_terminal_energy_cg resets config.CHARGE_START_COST to 0 when imported; restore the requested fee.
+config.CHARGE_START_COST = (float(sys.argv[sys.argv.index('--start-fee') + 1])
+                            if '--start-fee' in sys.argv else 0.0)
 
 BIG_M = 1e8  # artificial cost in phase II; must exceed any route cost
 DEFAULT_PLUGS = {'2190L': 1, '4808': 1, '7880C': 1, 'JON_A': 1, '3127L': 2, 'PARX': None}
@@ -396,8 +403,10 @@ def main():
     prices = load_station_hourly_prices(Path(args.prices), CHARGING_STATIONS)
     plugs = json.loads(args.plugs)
     tick = time.monotonic()
-    if config.CHARGE_START_COST != args.start_fee:
-        raise RuntimeError('start fee was not applied before imports')
+    captured = {m.__name__: m.CHARGE_START_COST
+                for m in (capacity_event_pricer, event_pricer_network, expanded_path_realization)}
+    if any(v != args.start_fee for v in captured.values()) or config.CHARGE_START_COST != args.start_fee:
+        raise RuntimeError(f'start fee {args.start_fee} not applied consistently: {captured}')
     net = CapacityTerminalNetwork(problem, prices, plugs=plugs, soc_step=2.5, block_min=5,
                                   g_kwh=args.battery_kwh, charge_kw=args.charge_kw, reserve_kwh=0,
                                   strict_tariff_coverage=not args.non_strict_tariff)

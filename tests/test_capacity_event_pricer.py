@@ -322,3 +322,67 @@ class CapacityDiveTests(unittest.TestCase):
         self.assertTrue(all(v <= PLUGS[s_] for (s_, _m), v in load.items()))
         self.assertGreaterEqual(res['dive']['charging_cost'] + 1e-6, res['charging_stage']['cost'])
         self.assertEqual(res['selected_plug_violations'], {})
+
+
+class CapacityTieTests(unittest.TestCase):
+    """Regression: capacitated and capacity-free stations with EXACTLY equal charging costs."""
+
+    def test_tied_capacity_free_alternative_does_not_hide_capacitated_winner(self):
+        tie_prices = {s.rsplit('_', 1)[0]: {h: 0.05 + 0.01 * (h % 3) for h in range(27)} for s in STATIONS}
+        for plugs in ({BA: 1, BB: None, 'PARX': None}, {BA: None, BB: 1, 'PARX': None}):
+            net = CapacityTerminalNetwork(problem(), tie_prices, plugs=plugs, **KW)
+            capped = BA if plugs[BA] == 1 else BB
+            rng = random.Random(3)
+            alpha = {0: 100030.0, 1: 100020.0}
+            for trial in range(15):
+                duals = {(capped, rng.randint(5, 200)): rng.choice([5.0, 50.0, 5000.0]) for _ in range(rng.randint(1, 30))}
+                got = net.capacity_terminal_batch(alpha, duals)  # raises on any pricing/record mismatch
+                self.assertTrue(got)
+                # brute force: the uncapacitated station is charged no surcharge
+                want = brute_rc_with_plugs(duals, alpha, tie_prices)
+                self.assertAlmostEqual(got[0]['rc'], want, places=5, msg=f'{plugs} trial {trial}')
+
+
+def brute_rc_with_plugs(cap_duals, alpha, price_map, step=0.25):
+    best = math.inf
+    for stations in [(A,), (B,)]:
+        net = TerminalEnergyNetwork(problem(stations), price_map, arc_mode='explicit', **KW)
+        routes = []
+
+        def visit(node, actions):
+            for _c, energy, terminal in net.terminal_options.get(node, []):
+                routes.append((actions + [terminal], energy))
+            for target, _cost, _dual, action in net.out[node]:
+                if target != net.SINK:
+                    visit(target, actions + [action])
+        visit(0, [])
+        for actions, energy in routes:
+            total = BUS_COST_KX
+            ok = True
+            for a in actions:
+                if a['kind'] != 'charge':
+                    continue
+                dur = a['kwh'] * 60.0 / net.charge_kw
+                hi = a['deadline_min'] - dur
+                starts = {a['arrival_min'], hi}
+                for mm in range(int(a['arrival_min']) - 2, int(a['deadline_min']) + 3):
+                    starts.update({float(mm), mm + 1.0, mm - dur})
+                for h in range(27):
+                    starts.update({60.0 * h, 60.0 * h - dur})
+                vals = []
+                for st in starts:
+                    if a['arrival_min'] - 1e-9 <= st <= hi + 1e-9:
+                        c = _window_cost(a['station'], st, dur, a['kwh'], net.prices, net.charge_kw)
+                        f, l = occupied_range(st, st + dur)
+                        c += sum(cap_duals.get((base_station_name(a['station']), m), 0.0) for m in range(f, l + 1))
+                        vals.append(c + CHARGE_START_COST)
+                if not vals:
+                    ok = False
+                    break
+                total += min(vals)
+            if not ok:
+                continue
+            trips = [a['trip'] for a in actions if a['kind'] == 'source'] + \
+                    [a['next_trip'] for a in actions if a.get('next_trip') is not None]
+            best = min(best, total - sum(alpha[t] for t in trips))
+    return best
