@@ -78,8 +78,10 @@ Within its time budget it does the following.
    **β caps** (review fix, `BETA_SHARE = 0.5`). While Ĵ saturates at least one minute, each trip β is
    capped at 0.5·M / T and β_E at 0.5·M / (T·g), where T is the number of uncovered trips plus one if
    there is an energy gap. A single route covers each uncovered trip at most once and returns at most
-   g kWh, so the β it can collect is at most 0.5·M. That is less than the M charged for one saturated
-   minute, so β can never pay for a saturated minute. Every plug-minute β is capped at 0.5·M.
+   g kWh, so the trip and energy β it can collect is at most 0.5·M. That is less than the M charged
+   for one saturated minute, so these β can never pay for a saturated minute. Every plug-minute β is
+   capped at 0.5·M. A heavily penalised free minute can still make some saturated-free routes
+   expensive, so the explicit Theorem-1 filter below remains the actual guarantee.
 
    Each round does the following:
    * The pricer is called with these duals.
@@ -296,8 +298,8 @@ Suggested 2×2 on the three problem cells: `--integer-pricing-rep-columns {pool,
   total cost approaches 1e7, raise it. With `BUS_COST_KX = 1e5` and fleets of at most about 50 this
   is safe.
 * The β caps (§2.3) keep M dominant, but they also stop β from growing further once a cap is
-  reached. In practice the caps bind only for neighbourhoods with S ≥ 2 after several consecutive
-  violations.
+  reached. At k5 scales (trip duals around 1e4), the caps should bind only in neighbourhoods with
+  S ≥ 2, after several consecutive violations.
 * β scaling (§3) is our choice. The paper's absolute β0 values do not carry over to duals of about
   1e5. Pilot both (γ, β0) pairs.
 * The elastic weights charge one uncovered trip the same as one overbooked plug-minute unit, so an
