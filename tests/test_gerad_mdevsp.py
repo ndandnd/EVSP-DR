@@ -112,6 +112,51 @@ class GeradConversionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 _convert(tmp, plug_override=1, plug_scale_by_trips=True)
 
+    def test_converted_graph_matches_gerad_connection_rules(self):
+        """Oracle built from the raw GERAD files only: same arcs, travel times and deadhead kWh as GERAD."""
+        for instance, depot, lines in ((D150, None, ('814', '815')), (C101, 'n601b', ('814', '815'))):
+            with tempfile.TemporaryDirectory() as tmp:
+                out, manifest = _convert(tmp, instance, depot=depot, lines=list(lines))
+                problem = build_problem(out, 'trips.csv', max_station_to_trip_wait_min=HORIZON_MIN,
+                                        max_trip2trip_min=45)
+            rows = lambda name: [r.split(';') for r in (instance / name).read_text().split()]  # noqa: E731
+            hlp = {(r[0], r[1]): int(r[2]) for r in rows('hlp.txt')}
+            voyages = {r[0]: (r[1], int(r[2]), r[3], int(r[4])) for r in rows('voyages.txt') if r[5] in lines}
+            gerad_depot = manifest['selection']['depot']
+            stations = {f'{ours}_0': node for node, ours in manifest['mapping']['stations'].items()}
+            ids = list(problem.frame['gerad_trip_id'])
+            self.assertEqual(sorted(ids), sorted(voyages))
+            expected = {}
+            for s, node in stations.items():
+                expected[DEPOT, s] = hlp[gerad_depot, node]
+                expected[s, DEPOT] = hlp[node, gerad_depot]
+            for i, a in enumerate(ids):
+                dep_a, start_a, arr_a, end_a = voyages[a]
+                self.assertEqual((problem.start_min[i], problem.end_min[i]), (start_a, end_a))
+                self.assertAlmostEqual(problem.trip_energy[i], hlp[dep_a, arr_a] * 0.315
+                                       + (end_a - start_a - hlp[dep_a, arr_a]) * 11 / 60, places=5)
+                expected[DEPOT, i] = hlp[gerad_depot, dep_a]
+                expected[i, DEPOT] = hlp[arr_a, gerad_depot]
+                for s, node in stations.items():
+                    expected[i, s] = hlp[arr_a, node]
+                    if hlp[node, dep_a] <= start_a:
+                        expected[s, i] = hlp[node, dep_a]
+                for j, b in enumerate(ids):
+                    dep_b, start_b, _arr_b, _end_b = voyages[b]
+                    if i != j and hlp[arr_a, dep_b] <= start_b - end_a <= 45:  # CPAIOR Sec. 2.2 item 2
+                        expected[i, j] = hlp[arr_a, dep_b]
+            got = {}
+            for u, arcs in problem.adjacency.items():
+                for v, travel, energy, _kind in arcs:
+                    got[u, v] = travel
+                    self.assertAlmostEqual(energy, travel * 0.315, places=5)  # readme: 18/60 km/min x 1.05
+            self.assertEqual(got, expected)
+
+    def test_constants_match_build_problem(self):
+        import inspect
+        self.assertEqual(gm.HORIZON_MIN, HORIZON_MIN)
+        self.assertIn(f'max_trip2charge={int(gm.MAX_TRIP2CHARGE_MIN)},', inspect.getsource(build_problem))
+
     def test_beta_flag_removes_long_direct_connections(self):
         with tempfile.TemporaryDirectory() as tmp:
             out, _ = _convert(tmp)
@@ -180,6 +225,37 @@ class GeradReplayAuditTests(unittest.TestCase):
         rep = gm.audit_routes(_toy_problem(), [fast], depot=DEPOT)
         self.assertEqual(rep['curve_violations'], 1)
         self.assertEqual(rep['whole_period_unrealizable'], 0)  # dwell 173..218 holds 2 whole periods
+        self.assertEqual((rep['uncovered_trips'], rep['overcovered_trips'], rep['extra_trip_visits']), ([], {}, 0))
+
+    def test_exactly_once_coverage(self):
+        """GERAD covers every trip exactly once (CPAIOR eq. (2)); our cover master may ride a trip twice."""
+        s = STATIONS[0]
+        problem = _toy_problem()
+        problem.adjacency[0].append((DEPOT, 10.0, 3.15, 'trip_depot'))
+        full = dict(trips=[0, 1, 2], route_nodes=[DEPOT, 0, 1, s, 2, DEPOT],
+                    charging_stops=dict(stations=[s], cst=[173.0], cet=[193.0], kwh=[30.0]))
+        short = dict(trips=[0], route_nodes=[DEPOT, 0, DEPOT], charging_stops=dict(stations=[], cst=[], cet=[], kwh=[]))
+        rep = gm.audit_routes(problem, [full, short, short], depot=DEPOT)
+        self.assertEqual((rep['uncovered_trips'], rep['overcovered_trips'], rep['extra_trip_visits']),
+                         ([], {'0': 3}, 2))
+        rep = gm.audit_routes(problem, [short], depot=DEPOT)
+        self.assertEqual((rep['uncovered_trips'], rep['extra_trip_visits']), ([1, 2], 0))
+
+    def test_fleet_lower_bound_rules(self):
+        problem = _toy_problem()  # 0 -> 1 direct (gap 10), 1 -> station -> 2: arrive 173, leave by 218
+        self.assertEqual(gm.fleet_lower_bound(problem, depot=DEPOT), 1)
+        late = _toy_problem()
+        late.start_min[1] = 176.0  # gap 46 > beta: the direct arc still exists in the toy adjacency
+        self.assertEqual(gm.fleet_lower_bound(late, depot=DEPOT), 2)
+        short = _toy_problem()
+        short.start_min[2] = 196.0  # leave by 194: no whole 15-min period fits after arrival 173
+        self.assertEqual(gm.fleet_lower_bound(short, depot=DEPOT), 2)
+
+    def test_fleet_lower_bound_d150_l814_matches_pilot_fleet(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out, _ = _convert(tmp)
+            loose = build_problem(out, 'trips.csv', max_station_to_trip_wait_min=HORIZON_MIN)
+        self.assertEqual(gm.fleet_lower_bound(loose, depot=DEPOT), 9)  # beta applied inside, not by the graph
 
     def test_contested_cg_solution_audit(self):
         """End-to-end on contested_problem: plug-feasible at minute level; GERAD period/curve checks run."""
@@ -197,6 +273,9 @@ class GeradReplayAuditTests(unittest.TestCase):
         self.assertEqual(linear['soc_violations'], 0)
         self.assertEqual(linear['window_outside_dwell'], 0)
         self.assertEqual(linear['stops'], sum(len(r['charging_stops']['cst']) for r in routes))
+        visits = [t for r in routes for t in r['trips']]
+        self.assertEqual(linear['uncovered_trips'], [])
+        self.assertEqual(linear['extra_trip_visits'], len(visits) - len(set(visits)))
         for key, load in linear['period_plug_violations'].items():
             self.assertGreater(load, PLUGS[key.split(':')[0]])
         slow = gm.audit_routes(contested_problem(), routes, depot=DEPOT, plugs=PLUGS, battery_kwh=KW['g_kwh'],

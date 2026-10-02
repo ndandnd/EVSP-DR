@@ -41,7 +41,7 @@ BETA_MIN = 45                           # max idle between consecutive trips (di
 GAMMA_MIN = 30                          # min stay for a mid-day depot return (not modelled by us)
 COSTS = dict(bus=1000.0, wait_per_min=2.0, deadhead_per_min=4.0, depot_return=30.0,
              recharge_start=30.0, recharge_per_min=2.0)
-# Paper fleet per depot (CPAIOR Table 1 = thesis Tableau 5.1); depots.txt says 200 everywhere.
+# Paper fleet per depot (CPAIOR Table 1; thesis Tableau 5.1 has A-E and calls G 'F'); depots.txt says 200.
 PAPER_FLEET_PER_DEPOT = dict(A=60, B=60, C=30, D=60, E=50, F=70, G=200)
 PAPER_DEPOT_RETURNS = dict(A=True, B=True, C=True, D=False, E=True, F=True, G=True)
 # First-segment charge power: exact for SOC <= 84.68 kWh, optimistic above (see ledger).
@@ -330,6 +330,9 @@ def audit_routes(problem, routes, *, depot, plugs=None, battery_kwh=BATTERY_KWH,
     Route level: SOC never < 0, direct trip->trip idle <= beta, and the GERAD cost
     1000 + 4*deadhead_min + 2*idle_min_outside_depot + 30*recharges (no depot returns in our routes;
     cW = cHV = 2, so charger dwell and terminal idle cost the same).
+    Route-set level: GERAD covers every trip exactly once (CPAIOR eq. (2), thesis (3.2)); our master only
+    covers (>= 1), and riding a trip twice is free in our objective.  ``overcovered_trips`` /
+    ``extra_trip_visits`` count that, ``uncovered_trips`` the opposite.
     """
     from utils_v2 import base_station_name
     out_routes = []
@@ -408,10 +411,17 @@ def audit_routes(problem, routes, *, depot, plugs=None, battery_kwh=BATTERY_KWH,
             if cap is not None and load > cap:
                 period_violations[f'{station}:{p}'] = load
     stops = [s for r in out_routes for s in r['stops']]
+    visits = defaultdict(int)
+    for route in routes:
+        for trip in route['trips']:
+            visits[trip] += 1
     return dict(
-        schema='evsp-dr-gerad-replay-audit-v1',
+        schema='evsp-dr-gerad-replay-audit-v2',
         scope='diagnostic only: GERAD rules replayed on our routes; never used for LP bounds or certificates',
         routes=len(out_routes), stops=len(stops),
+        uncovered_trips=sorted(t for t in problem.trips if visits.get(t, 0) == 0),
+        overcovered_trips={str(t): n for t, n in sorted(visits.items()) if n > 1},
+        extra_trip_visits=sum(n - 1 for n in visits.values() if n > 1),
         curve_violations=sum(not s['curve_ok'] for s in stops),
         whole_period_unrealizable=sum(not s['period_ok'] for s in stops),
         window_outside_dwell=sum(not s['window_inside_dwell'] for s in stops),
@@ -421,6 +431,46 @@ def audit_routes(problem, routes, *, depot, plugs=None, battery_kwh=BATTERY_KWH,
         gerad_cost_estimate=sum(r['gerad_cost_estimate'] for r in out_routes),
         per_route=out_routes,
     )
+
+
+def fleet_lower_bound(problem, *, depot, beta=BETA_MIN, period=PERIOD_MIN) -> int:
+    """Minimum path cover of the trips under GERAD's connection rules, energy and capacities relaxed.
+
+    i -> j is allowed directly if the build_problem arc exists and start_j - end_i <= beta (CPAIOR Sec. 2.2,
+    item 2), or through a station s if one whole delta-period fits between arrival at s and the latest
+    departure to j (a visit must recharge, and recharging uses whole periods; thesis Sec. 3.1).  Every
+    GERAD schedule without mid-day depot returns covers its trips (exactly once) along such connections,
+    so the value is a valid lower bound on GERAD's fleet for this trip set ONLY for subset D (no depot
+    returns), and only if ``problem`` was built with max_trip2trip_min >= beta (fewer direct arcs would
+    over-estimate).  Diagnostic, like the audit; never used by the solver.
+    """
+    import numpy as np
+    from scipy.sparse import csr_matrix
+    from scipy.sparse.csgraph import maximum_bipartite_matching
+    trips = list(problem.trips)
+    index = {t: k for k, t in enumerate(trips)}
+    out_arcs = {u: {v: travel for v, travel, _e, _k in arcs} for u, arcs in problem.adjacency.items()}
+    stations = [s for s in out_arcs if s != depot and s not in index]
+    edges = set()
+    for i in trips:
+        for j in trips:
+            if i == j:
+                continue
+            gap = float(problem.start_min[j]) - float(problem.end_min[i])
+            if j in out_arcs[i] and gap <= beta + 1e-9:
+                edges.add((index[i], index[j]))
+                continue
+            for s in stations:
+                if s in out_arcs[i] and j in out_arcs[s]:
+                    arrival = float(problem.end_min[i]) + out_arcs[i][s]
+                    leave = float(problem.start_min[j]) - out_arcs[s][j]
+                    if (math.ceil(arrival / period - 1e-9) + 1) * period <= leave + 1e-9:
+                        edges.add((index[i], index[j]))
+                        break
+    rows, cols = zip(*edges) if edges else ((), ())
+    graph = csr_matrix((np.ones(len(rows)), (rows, cols)), shape=(len(trips), len(trips)))
+    matched = maximum_bipartite_matching(graph, perm_type='column')
+    return len(trips) - int((matched >= 0).sum())
 
 
 # ------------------------------- local validation --------------------------------------------
@@ -531,6 +581,13 @@ def main(argv=None):
     routes = json.loads((run_dir / args.routes).read_text())
     plugs = json.loads((converted / 'plugs.json').read_text())
     report = audit_routes(problem, routes, depot=DEPOT, plugs=plugs)
+    manifest = json.loads((converted / 'manifest.json').read_text())
+    if manifest['selection'].get('depot_returns_in_gerad') is False and (args.max_trip2trip_min or 57) >= BETA_MIN:
+        report['gerad_fleet_lower_bound'] = dict(
+            value=fleet_lower_bound(problem, depot=DEPOT),
+            scope='min path cover under GERAD connection rules, energy/plugs relaxed; valid for subset D only')
+    else:
+        report['gerad_fleet_lower_bound'] = dict(value=None, scope='not computed: depot returns allowed or beta < 45')
     target = run_dir / ('gerad_audit_' + Path(args.routes).stem + '.json')
     target.write_text(json.dumps(report, indent=2))
     print(json.dumps({k: v for k, v in report.items() if k != 'per_route'}, indent=2))

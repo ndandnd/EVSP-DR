@@ -1,8 +1,21 @@
 {
-  "schema": "evsp-dr-gerad-replay-audit-v1",
+  "schema": "evsp-dr-gerad-replay-audit-v2",
   "scope": "diagnostic only: GERAD rules replayed on our routes; never used for LP bounds or certificates",
   "routes": 9,
   "stops": 9,
+  "uncovered_trips": [],
+  "overcovered_trips": {
+    "2": 2,
+    "3": 2,
+    "24": 2,
+    "25": 2,
+    "26": 2,
+    "27": 3,
+    "47": 2,
+    "51": 2,
+    "54": 3
+  },
+  "extra_trip_visits": 11,
   "curve_violations": 0,
   "whole_period_unrealizable": 0,
   "window_outside_dwell": 0,
@@ -349,5 +362,9 @@
         }
       ]
     }
-  ]
+  ],
+  "gerad_fleet_lower_bound": {
+    "value": 9,
+    "scope": "min path cover under GERAD connection rules, energy/plugs relaxed; valid for subset D only"
+  }
 }

@@ -40,7 +40,7 @@ taken from two openly available documents (not committed; URLs + hashes):
   d'horaires d'autobus electriques*, master thesis, Polytechnique Montreal, 2023,
   <https://publications.polymtl.ca/53409/1/2023_JulietteGerbaux.pdf> (sha256
   `f8c0e11ce2a32f78aabe5ee0e7862480f99f9637bd7f1ff2204000c1176ff87a`).
-  Tableau 5.1 (printed p.37): subsets A-F; Tableau 5.2 (printed p.39): 18 km/h, **battery 100 kWh**,
+  Tableau 5.1 (printed p.37): subsets A-F (the thesis's F, 2600 trips, is CPAIOR's G; CPAIOR's F is new); Tableau 5.2 (printed p.39): 18 km/h, **battery 100 kWh**,
   sigma_min = 0, 1050 Wh/km, 11000 Wh/h, **delta = 15 min**, **beta = 45 min**, costs 1000 / 2 / 4 / 2 / 30 / 30;
   printed p.37-38: **charging rate 1539.7 Wh/min for 0-55 min, 716.0 for 55-69 min, 240.5 for 69-91 min**
   (time measured from an empty battery); Sec. 3.1 (p.14-15): buses start full, charging durations are
@@ -77,7 +77,8 @@ All times are integer minutes from midnight; every line ends with `;`.
 * `hlp.txt`: `{from node};{to node};{minutes};0;` -- complete square matrix over depots, stations and
   terminals (9-24 nodes); complete and **symmetric** in all 2,750 instances; zero entries occur between distinct nodes
   (co-located terminals; in C the second depot `n601b` is 0 min from station `nr1`).
-* Network 1 (A-D): 7 terminals, lines 410-417 and 814/815; trip durations 25-41 min, of which 12-28 min
+* Network 1 (A-D): 7 terminals, lines 410-413, 416, 417, 814, 815 (four real lines; there is no 414/415);
+  trip durations 25-41 min, of which 12-28 min
   are "idle" (arrival - departure - hlp). Network 2 (E-G): 20 terminals, 20 line directions; durations
   6-47 min; in-trip idle >= 2 min everywhere. Over all 2,750 instances: first departure 120 min, last
   arrival 1474 min (< our 1560-minute horizon); every depot line says 200 buses.

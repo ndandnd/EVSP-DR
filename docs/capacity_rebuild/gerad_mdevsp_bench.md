@@ -17,7 +17,8 @@ driver flag `--max-trip2trip-min` in `src/run_capacity_terminal_cg.py`.
 * **Local validation** (`gerad_mdevsp.py validate`): network build + two `capacity_terminal_batch`
   calls; and three complete local CG + dive + MIP runs (Sec. 8).
 * **GERAD replay audit** (`gerad_mdevsp.py audit`): replays our selected routes under GERAD's own rules
-  (concave charging, 15-minute charger periods, beta, GERAD cost). Diagnostic only.
+  (concave charging, 15-minute charger periods, beta, exactly-once trip coverage, GERAD cost) and, on
+  subset D, reports a GERAD-rule fleet lower bound (`fleet_lower_bound`). Diagnostic only.
 * **Pilot list** for the cluster (Sec. 9).
 
 ## 2. Why
@@ -61,7 +62,7 @@ pool MIP behave the same away from our home instance.
 | sigma_min = 0, no end-of-day energy rule | `--target 0`, reserve 0 | |
 | beta = 45 | `--max-trip2trip-min 45` | new flag (default unchanged 57) |
 | v_d | `--fleet-cap` | paper value (60 for A, B, D) |
-| no electricity price | `prices_gerad_flat.csv` | flat 2/1.5397 = 1.299 per kWh (= GERAD's 2 per charging minute at the first-segment rate); any of our tariffs can be passed instead |
+| no electricity price | `prices_gerad_flat.csv` | flat 2/1.5397 = 1.299 per kWh, a proxy: GERAD's c^H_V = 2 is per minute *spent at the station* (CPAIOR p.106), which at the first-segment rate is 1.299 per kWh only while actually charging; any of our tariffs can be passed instead |
 
 Conversion guards: hlp symmetric; every selected trip can return to the depot before 1560 min; no
 terminal is more than 61 min from a mapped station (the hard-coded `max_trip2charge=61` in
@@ -75,16 +76,18 @@ terminal is more than 61 min from a mapped station (the hard-coded `max_trip2cha
 | charging time grid | whole 15-min periods; a bus holds the charger for whole periods | any window on the event grid; 1-minute plug rows | different (not nested): ours allows short charges and two buses in one period; GERAD allows over-holding. The audit counts stops that are not realisable in whole periods and periods whose touched-load exceeds u_h |
 | SOC | continuous | floored to a 2.5 kWh grid | **restriction** (conservative) |
 | trips per route connection | beta = 45 on trip->trip | 57 by default; 45 with the new flag | with the flag: same rule |
+| trip coverage | exactly once (CPAIOR eq. (2); thesis (3.2)) | at least once (`coverage='cover'` master) | **relaxation**. The LP bound stays valid (cover LP <= partition LP over any column set), but an integer selection may ride a trip a second time to bridge a gap > beta, which GERAD forbids; the audit counts it (`overcovered_trips`, `extra_trip_visits`). Every committed local selection does this (Sec. 8) |
 | mid-day depot returns | allowed in A-C, E-G (stay >= 30 min, cost 30) | not modelled | **restriction** on A-C, E-G; **D is faithful** ("Retour: Non", thesis Tableau 5.1) |
 | station visit | must charge; unlimited wait at the station | must charge (>= one 2.5 kWh grid step); unlimited wait (`max_station_to_trip_wait_min = HORIZON`) | same; long idle periods in D are only possible through a station in both models |
 | multi-depot | buses choose any depot | one depot per run | **restriction** for C, E-G |
 | trip subset | whole timetable (568-3115 trips) | one line pair (55-208 trips) | different instance; GERAD publishes no per-line optimum |
 | objective | 1000/bus + 4/min deadhead + 2/min waiting outside depot + 30/depot return + 30/recharge + 2/min at charger | 100000/bus + kWh x price | **not comparable**. Only the fleet size and plug-feasibility are comparable; the audit reports a GERAD-rule cost estimate of our routes for information |
 | recharge fixed cost 30 | yes | not passed | at base `40c531a1` any non-zero `--start-fee` crashes the driver (Sec. 11) |
-| electricity price | none | flat 1.299 or a TOU tariff | ours adds demand-response pricing; with the flat price, charging cost ~ GERAD's 2/charging-minute |
+| electricity price | none | flat 1.299 or a TOU tariff | ours adds demand-response pricing; the flat price is a proxy for GERAD's 2 per minute at the station (Sec. 4) |
 
-Bottom line: on subset D the only physics differences are the concave tail of the curve, the 15-minute
-period grid and our SOC grid; the audit measures the first two on every solution we produce.
+Bottom line: on subset D the physics differences are the concave tail of the curve, the 15-minute
+period grid and our SOC grid, and the master differs in covering (>= 1) instead of partitioning (= 1);
+the audit measures the curve, the period grid and the coverage on every solution we produce.
 
 ## 6. Subset strategy
 
@@ -127,6 +130,18 @@ Committed conversions (`data/external/gerad_mdevsp/converted/`):
   called by the driver and never feeds pricing, duals, bounds or the MIP. Its checks are labelled
   "diagnostic"; its GERAD cost is an estimate (it charges 2/min for every non-driving minute between the
   first trip start and the last trip end and for charger dwell; pull-in from a charger leaves at `cet`).
+* Trip coverage: our master covers (>= 1); GERAD partitions (= 1). For any fixed column set the cover LP
+  value is <= the partition LP value, so the certified LP bound is still a valid lower bound for the
+  partition problem on our physics. The integer side is different: a covering selection may contain a
+  trip twice, and dropping the duplicate can break beta (or need a station visit), so the fleet of a
+  covering selection is NOT a GERAD-feasible fleet until duplicates are removed. The audit reports
+  `uncovered_trips`, `overcovered_trips`, `extra_trip_visits`.
+* `fleet_lower_bound` (audit, subset D only): minimum path cover of the trips where i -> j is allowed
+  directly (build_problem arc and start_j - end_i <= beta) or through a station with at least one whole
+  15-min period between arrival and the latest departure. Every GERAD schedule without mid-day depot
+  returns covers its trips exactly once along such connections, so the value is a valid lower bound on
+  GERAD's fleet for the trip subset (energy, plugs and v_d relaxed). It is not a bound on A-C, E-G, where
+  GERAD can bridge a gap by a depot wait; the CLI then writes `null`.
 
 ## 8. Local validation (MacBook, Gurobi 12, 1 thread)
 
@@ -152,28 +167,44 @@ stress instance for the integer side. Build time grows ~190x from 55 to 208 trip
 Three full local runs of the driver (`local_pilots/`, `--cg-seconds 1200 --dive-seconds 600 --mip-seconds 300`,
 flat price, beta 45, fleet cap 60):
 
-| run | CG | LP bound | dive | MIP | plug rows | GERAD audit |
+| run | CG | LP bound | dive | MIP | plug rows | GERAD audit (MIP selection) |
 |---|---|---|---|---|---|---|
-| D_Network9a_10_150_L814 (4 plugs) | certified in 12.5 s, 895 columns | 900,029.23 | integral in 4 steps, 9 buses | 9 buses, charging 29.23 = LP (gap 0) | 2 generated, 72 in MIP | 0 curve / 0 period-realisability / 0 SOC / 0 beta violations; no period-plug excess; GERAD-cost est. 19,950 |
-| ..._plugs1_STRESS (1 plug) | certified in 31.8 s, 1,135 columns | 900,029.23 | integral, 9 buses | 9 buses, gap 0 | 21 generated, 144 in MIP | as left, **but one 15-min period (2190L:56) is touched by 2 buses** -- feasible at minute resolution, infeasible under GERAD's period rule |
-| D_Network9a_10_150_L814, TOU tariff `hourly_prices_transdev_sek.csv` | certified in 6.1 s, 655 columns | 900,011.25 | integral in 5 steps, 9 buses | 9 buses, charging 11.25 = LP (gap 0) | 2 generated | 0 violations of any kind; GERAD-cost est. 19,702 |
+| D_Network9a_10_150_L814 (4 plugs) | certified in 12.5 s, 895 columns | 900,029.23 | integral in 4 steps, 9 buses | 9 buses, charging 29.23 = LP (gap 0) | 2 generated, 72 in MIP | 0 curve / 0 period-realisability / 0 SOC / 0 beta violations; no period-plug excess; **9 trips over-covered, 11 extra trip visits** (dive: 11); fleet LB 9; GERAD-cost est. 19,950 |
+| ..._plugs1_STRESS (1 plug) | certified in 31.8 s, 1,135 columns | 900,029.23 | integral, 9 buses | 9 buses, gap 0 | 21 generated, 144 in MIP | as left, but **5 extra trip visits** (dive: 1) and one 15-min period (2190L:56) touched by 2 buses *as timed* (see (iii)) |
+| D_Network9a_10_150_L814, TOU tariff `hourly_prices_transdev_sek.csv` | certified in 6.1 s, 655 columns | 900,011.25 | integral in 5 steps, 9 buses | 9 buses, charging 11.25 = LP (gap 0) | 2 generated | 0 curve / period / SOC / beta / plug findings; **11 extra trip visits** (trip 24 ridden 4 times); GERAD-cost est. 19,702 |
 
 Observations: (i) on L814 subsets energy is not the binding resource -- every route has exactly one
 charging stop, and the stops exist because in subset D a wait longer than beta = 45 min is only possible
-through a station (GERAD has the same rule). Verified from the audits: every one of the 27 stops in the
-three runs sits in a station dwell of 340-477 min (the midday gap of line 814/815), each window is one
-2.5 kWh grid step (1.62 min at 92.4 kW), and the realised energy is 0-0.44 kWh per stop. Under GERAD's
-rules such a visit would hold a charger for at least one whole 15-min period; our 1-minute rows charge
-it for 2 minutes -- the audit's period count is the place to see this. (ii) Plugs do not bind even with one plug, so these subsets do not reproduce the
-integer weakness seen on k5; the 208-trip L412 subset and the scaled-plug variant are the candidates
-for that (cluster). (iii) The audit already exposes the one structural difference that matters for
-capacity: minute-level plug rows allow two buses inside one 15-minute GERAD period.
+through a station (GERAD has the same rule). Verified from the audits: every one of the 27 stops of the
+three MIP selections sits in a station dwell of 340-477 min (the midday gap of line 814/815; dive
+selections 318-466 min), each window is one 2.5 kWh grid step (1.62 min at 92.4 kW), and the realised
+energy is 0-0.44 kWh per stop. Under GERAD's rules such a visit would hold a charger for at least one
+whole 15-min period; our 1-minute rows charge it for 2 minutes -- the audit's period count is the place
+to see this. (ii) Plugs do not bind even with one plug, so these subsets do not reproduce the integer
+weakness seen on k5; the 208-trip L412 subset and the scaled-plug variant are the candidates for that
+(cluster). (iii) Minute-level plug rows allow two buses inside one 15-minute GERAD period; the p1 audit
+shows it for the windows *as timed*. With 340-477-min dwells the two stops can trivially be moved to
+distinct periods, so this is a timing artefact, not evidence that the selection is GERAD-infeasible.
+(iv) **Coverage (found in review).** All three MIP selections, and the dive selections, cover some trips
+2-4 times: with route cost = 100,000 per bus + charging, riding an already-covered trip costs nothing
+(it only uses energy, which does not bind here), so neither the LP nor the MIP has a reason to avoid it,
+and it can replace a gap > beta that would otherwise need a station visit. GERAD's eq. (2) forbids it, so
+the "9 buses" are not yet a GERAD-feasible fleet. Review checks (scripts not committed; re-runs of `pilot_local.sh` reproduced
+the committed selections byte for byte): the GERAD-rule fleet lower bound (`fleet_lower_bound`, energy and
+plugs relaxed) is **9** for D150-L814 and D120-L814 and **7** for D120-L412; an exactly-once MIP (`= 1`
+rows, all plug rows) over the final column pool gives **10** buses for the 4-plug run (985 columns) and
+**9** for the 1-plug run (1,855 columns, the dive added partition-friendly columns), against 9 for the
+cover MIP on both. So 9 is GERAD-achievable on D150-L814 at least with the 1-plug pool, but the cover
+master does not steer the pool or the MIP towards it. Use `extra_trip_visits == 0` as a precondition
+before comparing fleets with GERAD.
 
 ## 9. Cluster pilots
 
 Run from `src/` of this branch; `G=../data/external/gerad_mdevsp/converted`. After each run, audit:
 `python3 gerad_mdevsp.py audit $G/<name> <out> --max-trip2trip-min 45` (and `--routes
-dive_selected_routes.json`). Plugs are passed verbatim from each `plugs.json`.
+dive_selected_routes.json`). Plugs are passed verbatim from each `plugs.json`. Read
+`extra_trip_visits` (must be 0 before a fleet is compared with GERAD) and, on subset D,
+`gerad_fleet_lower_bound` next to the selected fleet.
 
 ```bash
 G=../data/external/gerad_mdevsp/converted
@@ -211,13 +242,15 @@ More instances: `./data/external/gerad_mdevsp/fetch_gerad_mdevsp.sh` then e.g.
 
 | idea | source anchor | implemented as |
 |---|---|---|
-| instance set, splits, v_d, u_h | CPAIOR 2025 Table 1 (printed p.114); thesis Tableau 5.1 (p.37) | README table; `PAPER_FLEET_PER_DEPOT`, manifest `paper_fleet_per_depot`, `--fleet-cap` |
+| instance set, splits, v_d, u_h | CPAIOR 2025 Table 1 (printed p.114); thesis Tableau 5.1 (p.37; its F = CPAIOR's G, CPAIOR's F is not in the thesis) | README table; `PAPER_FLEET_PER_DEPOT`, manifest `paper_fleet_per_depot`, `--fleet-cap` |
 | file format and energy model | zip `readme.md` lines 6-12, 26-28 | `read_instance`, `trip_energy_kwh`, `deadhead_kwh` |
 | 100 kWh, sigma_min 0, beta 45, delta 15, costs | thesis Tableau 5.2 (p.39); CPAIOR Table 2 (p.114) | module constants; `--battery-kwh 100 --target 0 --max-trip2trip-min 45` |
 | concave piecewise-linear charging f(sigma_I, Lambda) | thesis p.37-38 (rates), Sec. 3.1 Fig. 3.1 (p.14-15); CPAIOR Sec. 2 (p.105, Montoya et al. 2017) | `curve_energy/curve_time/curve_deliverable`; first segment -> `--charge-kw 92.382`; audit `curve_ok` |
 | station-period capacity rows sum g^{p,h}_s x_s <= u_h | CPAIOR (4) (p.106); thesis (3.3) (p.16); Ricard et al. 2025 paper.txt lines 144, 336 | our 1-minute plug rows (unchanged); audit `period_plug_violations` replays the 15-min version |
 | single-depot / single-station subsets of Montreal lines | Ricard et al. 2025 paper.txt lines 753-763 (one line, 60/150/250 trips, `|D| = |H| = 1`), lines 788-793 (piecewise charger, 15-min intervals) | line-pair subsets, one depot at a time |
 | random sub-instances of a real timetable | de Vos et al. TS 2024, de_vos_vor.txt lines 203-207 | line-pair subsets (structured rather than random, to keep full-day duties) |
+| exactly-once trip coverage | CPAIOR eq. (2) (p.106); thesis (3.2) (p.16) | audit `uncovered_trips` / `overcovered_trips` / `extra_trip_visits` (our master only covers) |
+| connection rules: trip->trip iff rho <= q^D_j - q^E_i <= beta; station visit must recharge over whole delta-periods | CPAIOR Sec. 2 (p.105) and Sec. 2.2 item 2; thesis Sec. 3.1 (p.14-15), Sec. 3.3 (p.16-17) | converter + `--max-trip2trip-min 45` (test: graph equals a raw-file oracle); `fleet_lower_bound` (subset D) |
 | diving after CG (vehicle count first, fix columns) | Ricard et al. 2025 lines 696 ff.; CPAIOR Sec. 2.2 (p.106, Gerbaux's dive fixes the largest x_s) | existing `--dive-seconds/--dive-theta` used in the pilots |
 
 ## 11. Limitations and open items
@@ -226,6 +259,13 @@ More instances: `./data/external/gerad_mdevsp/fetch_gerad_mdevsp.sh` then e.g.
   and GERAD publishes subset averages only (e.g. 41.9 buses on ~687-trip D instances, thesis Tableau 5.3),
   never per-line results. Fleet size on full instances would need full-instance runs (687+ trips), which
   is beyond the current event network (Sec. 8 scaling).
+* Coverage: the master covers (>= 1), GERAD partitions (= 1), and every committed selection rides some
+  trips more than once (Sec. 8 (iv)). Fleet comparisons with GERAD need `extra_trip_visits == 0`. Two
+  cheap follow-ups for the lead (driver changes, not made here): a third pool-MIP stage that minimises
+  extra trip visits at the optimal fleet and charging cost (selection only; bounds and certificates
+  unaffected; it would not have helped the 4-plug pool, whose best exactly-once selection needs 10
+  buses), or an opt-in partition mode (`= 1` trip rows; trip duals then free in sign, so the
+  pricer's handling of negative trip duals must be checked first).
 * Our physics is optimistic above 84.68 kWh and uses a different charger time grid; the audit measures
   both, it does not repair them. A faithful concave charger would need SOC-dependent window lengths in
   `event_pricer_network` (`_best_charge_window` assumes constant kW) -- a pricer change, out of scope.
