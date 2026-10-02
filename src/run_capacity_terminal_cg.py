@@ -360,6 +360,8 @@ def main():
     p.add_argument('--charge-kw', type=float, default=350.0)
     p.add_argument('--battery-kwh', type=float, default=240.0)
     p.add_argument('--start-fee', type=float, default=0.0, help='per-charge start fee (chains used 5)')
+    p.add_argument('--non-strict-tariff', action='store_true',
+                   help='extend the last tariff hour to the horizon (24-hour tariffs used by the chains)')
     p.add_argument('--seed-routes', action='append', default=[],
                    help='route JSON list (e.g. a fixed_duty frontier_routes.json) added as initial columns')
     args = p.parse_args()
@@ -374,7 +376,7 @@ def main():
         raise RuntimeError('start fee was not applied before imports')
     net = CapacityTerminalNetwork(problem, prices, plugs=plugs, soc_step=2.5, block_min=5,
                                   g_kwh=args.battery_kwh, charge_kw=args.charge_kw, reserve_kwh=0,
-                                  strict_tariff_coverage=True)
+                                  strict_tariff_coverage=not args.non_strict_tariff)
     graph_seconds = time.monotonic() - tick
     seeds = []
     for path in args.seed_routes:
