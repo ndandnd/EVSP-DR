@@ -1,0 +1,105 @@
+{
+  "cg_stop": "pricing_certified",
+  "cg_pricing_certified": true,
+  "cg_seconds": 31.794074334204197,
+  "terminal_target_kwh": 0.0,
+  "fleet_cap": 60,
+  "columns": 1135,
+  "plug_rows_generated": 21,
+  "last_iteration": {
+    "iteration": 46,
+    "phase": "combined-cost",
+    "elapsed_s": 31.790292625315487,
+    "rmp_objective": 900029.2264726894,
+    "route_weight": 9.0,
+    "terminal_dual": 0.0,
+    "fleet_dual": 0.0,
+    "min_reduced_cost": -6.559634317208443e-11,
+    "columns": 1135,
+    "plug_rows": 21,
+    "active_plug_duals": 0,
+    "lp_seconds": 0.15379595989361405,
+    "pricing_seconds": 29.933129956480116,
+    "pricing_call_seconds": 0.024819208309054375,
+    "active_minutes": 0,
+    "affected_keys": 0,
+    "smoothing_mispriced": false,
+    "lagrangian_bound": 900029.2264726855
+  },
+  "proof_scope": "expanded_event_graph_capacity_LP_if_certified (1-minute conservative plug rows); MIP_finite_pool_only",
+  "lp_seconds": 0.15379595989361405,
+  "pricing_seconds": 29.933129956480116,
+  "columns_sha256": "b6e48a0e70858ff0391069eb87c5fa52b996f9c7e63149d9729b8d92ab8b2fda",
+  "weighted_full_graph_capacity_lp_lower_bound": 900029.2264726855,
+  "certificate_tolerance": 1e-06,
+  "dive": {
+    "state": "integral",
+    "steps": 4,
+    "fixed": 4,
+    "rmp_objective": 900029.2264726894,
+    "columns_after_dive": 1855,
+    "theta": 0.7,
+    "buses": 9,
+    "charging_cost": 29.226472689435468
+  },
+  "plug_rows_in_mip": 144,
+  "fleet_stage": {
+    "status": 2,
+    "seconds": 0.04091220907866955,
+    "bound": 9.0,
+    "buses": 9
+  },
+  "charging_stage": {
+    "status": 2,
+    "cost": 29.226472689435468,
+    "bound": 29.226472689435468,
+    "fleet": 9
+  },
+  "selected_plug_violations": {},
+  "selected_terminal_kwh": 135.384997,
+  "selected_continuous_charging_cost": 1.0305059427191736,
+  "graph_seconds": 61.9083073339425,
+  "plugs": {
+    "2190L": 1,
+    "3127L": null,
+    "4808": null,
+    "7880C": null,
+    "JON_A": null,
+    "PARX": null
+  },
+  "smoothing": 0.0,
+  "seed_routes": [],
+  "capacity_alternatives": 722840,
+  "capacity_window_keys": 37232,
+  "capacity_terminal_alternatives": 42522,
+  "packed_arcs": 732408,
+  "input_hashes": {
+    "/Users/nadan/Documents/projects/demandresponse/.codex-work/cap-gerad-bench-20261002/data/external/gerad_mdevsp/converted/D_Network9a_10_150_L814_plugs1_STRESS/trips.csv": "af1ff0287864418efc18fe09fd85c7c215a15ea4c990ea45af1686c519598a10",
+    "/Users/nadan/Documents/projects/demandresponse/.codex-work/cap-gerad-bench-20261002/data/external/gerad_mdevsp/converted/D_Network9a_10_150_L814_plugs1_STRESS/prices_gerad_flat.csv": "ee4d1a28c47c7e27a1af99f77e37d97ac541ad177f86b04a28b45a6097843928",
+    "/Users/nadan/Documents/projects/demandresponse/.codex-work/cap-gerad-bench-20261002/data/external/gerad_mdevsp/converted/D_Network9a_10_150_L814_plugs1_STRESS/Ref_dict.csv": "7fb4e57033fcb4a3922ef46b83b544f5a8eb673a6fe35a18697aa790fe6e05a4",
+    "/Users/nadan/Documents/projects/demandresponse/.codex-work/cap-gerad-bench-20261002/data/external/gerad_mdevsp/converted/D_Network9a_10_150_L814_plugs1_STRESS/par_ref_dhd.csv": "6766d84020ee3751681f1d66a26cb9c6d9ef6b55745f18bad3636c55d8a6619b"
+  },
+  "inputs": {
+    "data_dir": "/Users/nadan/Documents/projects/demandresponse/.codex-work/cap-gerad-bench-20261002/data/external/gerad_mdevsp/converted/D_Network9a_10_150_L814_plugs1_STRESS",
+    "instance": "/Users/nadan/Documents/projects/demandresponse/.codex-work/cap-gerad-bench-20261002/data/external/gerad_mdevsp/converted/D_Network9a_10_150_L814_plugs1_STRESS/trips.csv",
+    "tariff": "/Users/nadan/Documents/projects/demandresponse/.codex-work/cap-gerad-bench-20261002/data/external/gerad_mdevsp/converted/D_Network9a_10_150_L814_plugs1_STRESS/prices_gerad_flat.csv"
+  },
+  "physics": {
+    "battery_kwh": 100.0,
+    "initial_kwh": 100.0,
+    "charge_kw": 92.382,
+    "reserve_kwh": 0,
+    "soc_step": 2.5,
+    "time_step": 5,
+    "shared_capacity": true,
+    "plug_rows": "1-minute conservative, lazy",
+    "charge_start_fee": 0.0,
+    "coverage": "cover",
+    "max_trip2trip_min": 45.0
+  },
+  "dive_settings": {
+    "seconds": 600.0,
+    "theta": 0.7
+  },
+  "selection_state": "selected"
+}

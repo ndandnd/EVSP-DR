@@ -367,6 +367,14 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
     return summary
 
 
+def problem_kwargs(max_trip2trip_min=None):
+    """build_problem keyword arguments; without --max-trip2trip-min exactly the historical call."""
+    kwargs = dict(max_station_to_trip_wait_min=HORIZON_MIN)
+    if max_trip2trip_min is not None:
+        kwargs['max_trip2trip_min'] = float(max_trip2trip_min)
+    return kwargs
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--data-dir', required=True)
@@ -388,11 +396,14 @@ def main():
                    help='extend the last tariff hour to the horizon (24-hour tariffs used by the chains)')
     p.add_argument('--seed-routes', action='append', default=[],
                    help='route JSON list (e.g. a fixed_duty frontier_routes.json) added as initial columns')
+    p.add_argument('--max-trip2trip-min', type=float, default=None,
+                   help='max idle minutes on a direct trip->trip arc (default: build_problem default 57; '
+                        'GERAD MDEVSP beta = 45)')
     args = p.parse_args()
     from master_lp_gurobi import gurobi_preflight
     gurobi_preflight()
     data = Path(args.data_dir)
-    problem = build_problem(data, args.csv, max_station_to_trip_wait_min=HORIZON_MIN)
+    problem = build_problem(data, args.csv, **problem_kwargs(args.max_trip2trip_min))
     prices = load_station_hourly_prices(Path(args.prices), CHARGING_STATIONS)
     plugs = json.loads(args.plugs)
     tick = time.monotonic()
@@ -419,6 +430,8 @@ def main():
                              plug_rows='1-minute conservative, lazy', charge_start_fee=args.start_fee,
                              coverage='cover')
     result['dive_settings'] = dict(seconds=args.dive_seconds, theta=args.dive_theta)
+    if args.max_trip2trip_min is not None:
+        result['physics']['max_trip2trip_min'] = args.max_trip2trip_min
     selected = (Path(args.out) / 'selected_routes.json').is_file()
     result['selection_state'] = 'selected' if selected else 'no_selection'
     save(Path(args.out) / 'summary.json', result)

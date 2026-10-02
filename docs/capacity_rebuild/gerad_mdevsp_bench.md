@@ -1,0 +1,233 @@
+# GERAD MDEVSP instances as an external benchmark for capacity CG
+
+Branch `codex/cap-gerad-bench-20261002` (base `40c531a1`). Module `src/gerad_mdevsp.py`, data
+`data/external/gerad_mdevsp/` (provenance in its `README.md`), tests `tests/test_gerad_mdevsp.py`, one
+driver flag `--max-trip2trip-min` in `src/run_capacity_terminal_cg.py`.
+
+## 1. What
+
+* **Fetched** GERAD's public MDEVSP set (2,750 instances, 7 subsets A-G; sha256-pinned zip) and the two
+  open documents that hold the parameters the zip's readme omits (Gerbaux's 2023 thesis, the CPAIOR 2025
+  chapter). Six raw Test instances are committed; `fetch_gerad_mdevsp.sh` re-downloads the rest.
+* **Documented** the file format exactly (verified on all 2,750 instances: complete symmetric `hlp`,
+  departures 120 min to arrivals 1474 min, `depots.txt` always 200 buses).
+* **Converter** (`gerad_mdevsp.py convert`): one GERAD instance, a line subset, and one depot ->
+  `trips.csv`, `Ref_dict.csv`, `par_ref_dhd.csv`, `prices_gerad_flat.csv`, `plugs.json`,
+  `manifest.json`. `build_problem` and `run_capacity_terminal_cg.py` read the output unchanged.
+* **Local validation** (`gerad_mdevsp.py validate`): network build + two `capacity_terminal_batch`
+  calls; and two complete local CG + dive + MIP runs (Sec. 8).
+* **GERAD replay audit** (`gerad_mdevsp.py audit`): replays our selected routes under GERAD's own rules
+  (concave charging, 15-minute charger periods, beta, GERAD cost). Diagnostic only.
+* **Pilot list** for the cluster (Sec. 9).
+
+## 2. Why
+
+Every result so far is on one Partille network (route-21, k5). GERAD's set is the public benchmark of
+the group whose methods we copy (Ricard et al. dive, station-period capacity rows; Gerbaux / Sabatier
+Montanaro CG heuristics), has capacitated chargers, a different topology (central vs. decentralised
+stations), a different battery/charger regime (100 kWh, ~92 kW, concave curve) and 2,750 instances with
+train/validation/test splits. Running the same code on it tests whether the capacity CG, the dive and the
+pool MIP behave the same away from our home instance.
+
+## 3. Source and format (summary; details in `data/external/gerad_mdevsp/README.md`)
+
+* Page <http://www.gerad.ca/~guyd/mdevsp.html> credits Gerbaux, Cappart, Desaulniers, C&OR 173 (2025)
+  106848. Sabatier Montanaro et al. (CPAIOR 2025) reuse it (their Sec. 4, printed p.113). **No licence or
+  terms are stated anywhere.** The task brief's "Gerbaux/Sabatier Montanaro/Desaulniers" attribution
+  mixes the two papers.
+* Files (readme.md lines 6-12): `depots.txt` `{node};{buses};`, `recharge.txt` `{node};{chargers};`,
+  `voyages.txt` `{id};{dep node};{dep min};{arr node};{arr min};{line};`, `hlp.txt`
+  `{from};{to};{minutes};0;`. Energy (readme.md lines 26-28): trip kWh = hlp(dep,arr)*0.3*1.05 +
+  (arr - dep - hlp)*11/60; deadhead kWh = minutes*0.315.
+* Parameters not in the zip: thesis Tableau 5.2 (printed p.39): battery 100 kWh, sigma_min 0, delta 15,
+  beta 45, costs 1000/2/4/2/30/30; charging curve (printed p.37-38): 1539.7 Wh/min for the first 55 min,
+  716.0 to 69 min, 240.5 to 91 min (from empty). CPAIOR Sec. 2 (printed p.105) and Tables 1-2 (p.114)
+  agree and give v_d per subset (60/60/30/60/50/70/200), which differs from `depots.txt` (200).
+
+## 4. Mapping onto our pipeline
+
+| GERAD | ours | how |
+|---|---|---|
+| depot node (e.g. `n601`) | `PARX_0` | `Ref_dict`: `PARX`, `PARX_0` -> depot node |
+| station `nr1` / `nr2` | `2190L_0` / `4808_0` | `Ref_dict`: `2190L` -> `nr1`, `4808` -> `nr2` (`--station-map` to change) |
+| (no depot charger) | `PARX_1` disabled | `PARX_1` -> `NO_CHARGER_PARX_1`, a ref with no deadhead pair, so `build_problem` creates no arc (test: zero arcs into it) |
+| (absent) | `3127L`, `7880C`, `JON_A` | not in `Ref_dict` -> `resolve_ref` is `None` -> no arcs |
+| terminals | Locations = Refs = GERAD node ids | verbatim strings (no numeric parsing) |
+| `hlp` | `par_ref_dhd.csv` | one row per unordered pair of used nodes (lossless: hlp symmetric); kWh = min*0.315 |
+| trips | `trips.csv` | `From1/Start1/End1/To1/Usage kWh/Ordered_Trip_ID` (HH:MM, hours may exceed 24), sorted by departure; GERAD id/line/minutes kept as extra columns |
+| u_h chargers | `plugs.json` | mapped stations get u_h; the others `null`; `--plug-override` / `--plug-scale-by-trips` produce labelled NON-faithful variants |
+| battery 100 kWh, start full | `--battery-kwh 100` | initial SOC = battery in our network |
+| charger curve | `--charge-kw 92.382` | first segment (1.5397 kWh/min) |
+| sigma_min = 0, no end-of-day energy rule | `--target 0`, reserve 0 | |
+| beta = 45 | `--max-trip2trip-min 45` | new flag (default unchanged 57) |
+| v_d | `--fleet-cap` | paper value (60 for A, B, D) |
+| no electricity price | `prices_gerad_flat.csv` | flat 2/1.5397 = 1.299 per kWh (= GERAD's 2 per charging minute at the first-segment rate); any of our tariffs can be passed instead |
+
+Conversion guards: hlp symmetric; every selected trip can return to the depot before 1560 min; no
+terminal is more than 61 min from a mapped station (the hard-coded `max_trip2charge=61` in
+`build_problem` would otherwise silently cut arcs); multi-depot instances require `--depot`.
+
+## 5. Faithfulness ledger (direction of every gap)
+
+| item | GERAD | ours | effect on our optimum vs. GERAD's (same trips) |
+|---|---|---|---|
+| charging curve | concave, 92.4 kW to 84.68 kWh, then 43.0 kW, then 14.4 kW; full in 91 min | linear 92.382 kW to 100 kWh (full in 65 min) | exact below 84.68 kWh, **relaxation** above; the audit counts stops that GERAD's curve cannot deliver |
+| charging time grid | whole 15-min periods; a bus holds the charger for whole periods | any window on the event grid; 1-minute plug rows | different (not nested): ours allows short charges and two buses in one period; GERAD allows over-holding. The audit counts stops that are not realisable in whole periods and periods whose touched-load exceeds u_h |
+| SOC | continuous | floored to a 2.5 kWh grid | **restriction** (conservative) |
+| trips per route connection | beta = 45 on trip->trip | 57 by default; 45 with the new flag | with the flag: same rule |
+| mid-day depot returns | allowed in A-C, E-G (stay >= 30 min, cost 30) | not modelled | **restriction** on A-C, E-G; **D is faithful** ("Retour: Non", thesis Tableau 5.1) |
+| station visit | must charge; unlimited wait at the station | must charge (>= one 2.5 kWh grid step); unlimited wait (`max_station_to_trip_wait_min = HORIZON`) | same; long idle periods in D are only possible through a station in both models |
+| multi-depot | buses choose any depot | one depot per run | **restriction** for C, E-G |
+| trip subset | whole timetable (568-3115 trips) | one line pair (55-208 trips) | different instance; GERAD publishes no per-line optimum |
+| objective | 1000/bus + 4/min deadhead + 2/min waiting outside depot + 30/depot return + 30/recharge + 2/min at charger | 100000/bus + kWh x price | **not comparable**. Only the fleet size and plug-feasibility are comparable; the audit reports a GERAD-rule cost estimate of our routes for information |
+| recharge fixed cost 30 | yes | not passed | at base `40c531a1` any non-zero `--start-fee` crashes the driver (Sec. 11) |
+| electricity price | none | flat 1.299 or a TOU tariff | ours adds demand-response pricing; with the flat price, charging cost ~ GERAD's 2/charging-minute |
+
+Bottom line: on subset D the only physics differences are the concave tail of the curve, the 15-minute
+period grid and our SOC grid; the audit measures the first two on every solution we produce.
+
+## 6. Subset strategy
+
+A real line n appears as GERAD lines 2n and 2n+1, so a line pair is a self-contained full-day
+timetable: lines 814/815 give 55-75 trips (the direct analogue of our 62-trip route-21 k5 instance),
+412/413 ~170-210 trips, 410/411 ~200-245, 416/417 ~200-235 (network 1); network 2 lines are smaller per
+pair (26/27+38/39 = 55 trips). Multi-depot subsets are converted one depot at a time (C: `n601` or `n601b`;
+note `n601b` is 0 min from `nr1`, i.e. a depot with an on-site charger). `--start-min/--end-min/--max-trips`
+exist for time-window cuts but truncate duties (less charging), so they are only for debugging.
+
+Committed conversions (`data/external/gerad_mdevsp/converted/`):
+
+| name | trips | depot | plugs | note |
+|---|---|---|---|---|
+| D_Network9a_10_150_L814 | 55 | n601 | 2190L: 4 | faithful (D) |
+| D_Network9a_10_120_L814 | 75 | n601 | 2190L: 4 | faithful (D) |
+| D_Network9a_10_120_L412 | 208 | n601 | 2190L: 4 | faithful (D), stretch |
+| A_Network9a_22_100_L814 | 62 | n601 | 2190L: 4 | restriction: no depot returns |
+| B_Network9b_22_1_L814 | 55 | n601 | 2190L: 2, 4808: 2 | two stations; restriction |
+| C_Network9c_22_101_L814_n601 / _n601b | 60 | one of two | 2190L: 2, 4808: 2 | one-depot restriction |
+| E_Network6a_16_10_L26-38_n551 / _n581 | 55 | one of two | 2190L: 2, 4808: 2 | network 2, one-depot restriction |
+| D_Network9a_10_150_L814_plugs1_STRESS | 55 | n601 | 2190L: 1 | NOT faithful |
+| D_Network9a_10_120_L412_plugscaled_STRESS | 208 | n601 | 2190L: 1 | NOT faithful (u_h x 208/760 -> 1) |
+
+## 7. Exactness / validity argument
+
+* The converter only writes input files. Each file is a deterministic function of the GERAD files and
+  the documented formulas; `manifest.json` stores sha256 of every input and output. Nothing in the
+  solver changes, so every certificate produced by `run_capacity_terminal_cg.py` on a converted instance
+  is exactly what it is on Partille data: a certified capacity-LP bound **for the converted instance under
+  our physics** (Sec. 5), plus a finite-pool MIP. It is not a bound for GERAD's original problem, because
+  our physics relaxes the charging curve above 84.68 kWh and differs in the period grid.
+* `--max-trip2trip-min` only filters `trip_trip` arcs inside `build_problem` (`build_dag(max_trip2trip=...)`).
+  Without the flag the call is byte-for-byte the historical one (`problem_kwargs(None) ==
+  {max_station_to_trip_wait_min: HORIZON_MIN}`; regression tests compare the adjacency and pin the CLI
+  default to `None`) and the summary gains no key. With the flag the graph is a sub-graph, so CG
+  certification remains exact for that sub-graph.
+* Disabled stations are absent from the adjacency (tested), so their `null` plug entries never create rows.
+* The replay audit reads finished `selected_routes.json` / `dive_selected_routes.json` files; it is never
+  called by the driver and never feeds pricing, duals, bounds or the MIP. Its checks are labelled
+  "diagnostic"; its GERAD cost is an estimate (it charges 2/min for every non-driving minute between the
+  first trip start and the last trip end and for charger dwell; pull-in from a charger leaves at `cet`).
+
+## 8. Local validation (MacBook, Gurobi 12, 1 thread)
+
+`python3 src/gerad_mdevsp.py validate <converted>` (SOC step 2.5, block 5, 41 SOC levels, beta 45):
+
+| instance | trips | packed arcs | build s | price (no duals) s | price (100 plug duals) s | RSS |
+|---|---|---|---|---|---|---|
+| D_Network9a_10_150_L814 | 55 | 732,408 | 18 | 0.04 | 2.2 | 0.49 GB |
+| A_Network9a_22_100_L814 | 62 | 993,571 | 41 | 0.05 | 2.4 | 0.50 GB |
+| B_Network9b_22_1_L814 | 55 | 861,758 | 56 | 0.04 | 2.9 | 0.49 GB |
+| C_Network9c_22_101_L814_n601b | 60 | 1,091,946 | 68 | 0.08 | 1.8 | 0.57 GB |
+| E_Network6a_16_10_L26-38_n551 | 55 | 1,213,376 | 62 | 0.42 | 1.9 | 0.39 GB |
+| D_Network9a_10_120_L814 | 75 | VALIDATION_D120_L814 |
+| D_Network9a_10_120_L412 | 208 | VALIDATION_D120_L412 |
+
+(Build times include the capacity alternative tables; the first two rows were re-run after a
+manifest-only regeneration, so the committed `validation.json` files are authoritative.)
+
+Two full local runs of the driver (`local_pilots/`, `--cg-seconds 1200 --dive-seconds 600 --mip-seconds 300`,
+flat price, beta 45, fleet cap 60):
+
+| run | CG | LP bound | dive | MIP | plug rows | GERAD audit |
+|---|---|---|---|---|---|---|
+| D_Network9a_10_150_L814 (4 plugs) | certified in 12.5 s, 895 columns | 900,029.23 | integral in 4 steps, 9 buses | 9 buses, charging 29.23 = LP (gap 0) | 2 generated, 72 in MIP | 0 curve / 0 period-realisability / 0 SOC / 0 beta violations; no period-plug excess; GERAD-cost est. 19,950 |
+| ..._plugs1_STRESS (1 plug) | certified in 31.8 s, 1,135 columns | 900,029.23 | integral, 9 buses | 9 buses, gap 0 | 21 generated, 144 in MIP | as left, **but one 15-min period (2190L:56) is touched by 2 buses** -- feasible at minute resolution, infeasible under GERAD's period rule |
+
+Observations: (i) on L814 subsets energy is not the binding resource -- every route has exactly one
+charging stop, and the stops exist because in subset D a wait longer than beta = 45 min is only possible
+through a station (GERAD has the same rule); the realised energy is ~0.4 kWh in total, the grid cost is
+nine 2.5 kWh steps. (ii) Plugs do not bind even with one plug, so these subsets do not reproduce the
+integer weakness seen on k5; the 208-trip L412 subset and the scaled-plug variant are the candidates
+for that (cluster). (iii) The audit already exposes the one structural difference that matters for
+capacity: minute-level plug rows allow two buses inside one 15-minute GERAD period.
+
+## 9. Cluster pilots
+
+Run from `src/` of this branch; `G=../data/external/gerad_mdevsp/converted`. After each run, audit:
+`python3 gerad_mdevsp.py audit $G/<name> <out> --max-trip2trip-min 45` (and `--routes
+dive_selected_routes.json`). Plugs are passed verbatim from each `plugs.json`.
+
+```bash
+G=../data/external/gerad_mdevsp/converted
+COMMON="--csv trips.csv --target 0 --fleet-cap 60 --charge-kw 92.382 --battery-kwh 100 --max-trip2trip-min 45"
+# P1 faithful D, 55/75 trips, flat GERAD price, dive on (expected: minutes, gap 0 -- sanity / timing)
+for N in D_Network9a_10_150_L814 D_Network9a_10_120_L814; do
+  python3 run_capacity_terminal_cg.py --data-dir $G/$N --prices $G/$N/prices_gerad_flat.csv $COMMON \
+    --plugs "$(cat $G/$N/plugs.json)" --cg-seconds 3600 --dive-seconds 1800 --mip-seconds 1800 --out out/gerad/$N
+done
+# P2 same instances under a TOU tariff (demand response; 27-hour curve, strict coverage holds)
+N=D_Network9a_10_120_L814
+python3 run_capacity_terminal_cg.py --data-dir $G/$N --prices ../data/hourly_prices_transdev_sek.csv $COMMON \
+  --plugs "$(cat $G/$N/plugs.json)" --cg-seconds 3600 --dive-seconds 1800 --mip-seconds 1800 --out out/gerad/${N}_tou
+# P3 stretch: 208 trips, faithful 4 plugs and scaled 1 plug (does the integer side weaken as on k5?)
+for N in D_Network9a_10_120_L412 D_Network9a_10_120_L412_plugscaled_STRESS; do
+  python3 run_capacity_terminal_cg.py --data-dir $G/$N --prices $G/$N/prices_gerad_flat.csv $COMMON \
+    --plugs "$(cat $G/$N/plugs.json)" --cg-seconds 14400 --dive-seconds 3600 --mip-seconds 3600 --out out/gerad/$N
+done
+# P4 other subsets (restrictions: no depot returns / one depot): A, B (two stations), C (both depots), E
+for N in A_Network9a_22_100_L814 B_Network9b_22_1_L814 C_Network9c_22_101_L814_n601 \
+         C_Network9c_22_101_L814_n601b E_Network6a_16_10_L26-38_n551 E_Network6a_16_10_L26-38_n581; do
+  FC=60; case $N in C_*) FC=30;; E_*) FC=50;; esac
+  python3 run_capacity_terminal_cg.py --data-dir $G/$N --prices $G/$N/prices_gerad_flat.csv \
+    --csv trips.csv --target 0 --fleet-cap $FC --charge-kw 92.382 --battery-kwh 100 --max-trip2trip-min 45 \
+    --plugs "$(cat $G/$N/plugs.json)" --cg-seconds 3600 --dive-seconds 1800 --mip-seconds 1800 --out out/gerad/$N
+done
+```
+
+Memory: <= 0.6 GB for the 55-75-trip subsets; see the L412 row of Sec. 8 for the 208-trip subset.
+More instances: `./data/external/gerad_mdevsp/fetch_gerad_mdevsp.sh` then e.g.
+`python3 src/gerad_mdevsp.py convert data/external/gerad_mdevsp/full/dataArticleJuliette/D/Test/<inst> <out> --lines 814,815`
+(all 75 D Test instances x line pair 814/815 is a natural 75-instance sweep).
+
+## 10. Literature mapping
+
+| idea | source anchor | implemented as |
+|---|---|---|
+| instance set, splits, v_d, u_h | CPAIOR 2025 Table 1 (printed p.114); thesis Tableau 5.1 (p.37) | README table; `PAPER_FLEET_PER_DEPOT`, manifest `paper_fleet_per_depot`, `--fleet-cap` |
+| file format and energy model | zip `readme.md` lines 6-12, 26-28 | `read_instance`, `trip_energy_kwh`, `deadhead_kwh` |
+| 100 kWh, sigma_min 0, beta 45, delta 15, costs | thesis Tableau 5.2 (p.39); CPAIOR Table 2 (p.114) | module constants; `--battery-kwh 100 --target 0 --max-trip2trip-min 45` |
+| concave piecewise-linear charging f(sigma_I, Lambda) | thesis p.37-38 (rates), Sec. 3.1 Fig. 3.1 (p.14-15); CPAIOR Sec. 2 (p.105, Montoya et al. 2017) | `curve_energy/curve_time/curve_deliverable`; first segment -> `--charge-kw 92.382`; audit `curve_ok` |
+| station-period capacity rows sum g^{p,h}_s x_s <= u_h | CPAIOR (4) (p.106); thesis (3.3) (p.16); Ricard et al. 2025 paper.txt lines 144, 336 | our 1-minute plug rows (unchanged); audit `period_plug_violations` replays the 15-min version |
+| single-depot / single-station subsets of Montreal lines | Ricard et al. 2025 paper.txt lines 753-763 (one line, 60/150/250 trips, `|D| = |H| = 1`), lines 788-793 (piecewise charger, 15-min intervals) | line-pair subsets, one depot at a time |
+| random sub-instances of a real timetable | de Vos et al. TS 2024, de_vos_vor.txt lines 203-207 | line-pair subsets (structured rather than random, to keep full-day duties) |
+| diving after CG (vehicle count first, fix columns) | Ricard et al. 2025 lines 696 ff.; CPAIOR Sec. 2.2 (p.106, Gerbaux's dive fixes the largest x_s) | existing `--dive-seconds/--dive-theta` used in the pilots |
+
+## 11. Limitations and open items
+
+* Not a comparison of objective values: GERAD's cost has deadhead/waiting terms our route cost lacks,
+  and GERAD publishes subset averages only (e.g. 41.9 buses on ~687-trip D instances, thesis Tableau 5.3),
+  never per-line results. Fleet size on full instances would need full-instance runs (687+ trips), which
+  is beyond the current event network (Sec. 8 scaling).
+* Our physics is optimistic above 84.68 kWh and uses a different charger time grid; the audit measures
+  both, it does not repair them. A faithful concave charger would need SOC-dependent window lengths in
+  `event_pricer_network` (`_best_charge_window` assumes constant kW) -- a pricer change, out of scope.
+* Mid-day depot returns (A-C, E-G) and multi-depot choice are not modelled; those conversions are
+  restrictions. Only subset D is structurally faithful.
+* `--start-fee` bug at base `40c531a1`: `run_capacity_terminal_cg.py` sets
+  `config.CHARGE_START_COST` from argv, then imports `run_terminal_energy_cg`, which resets it to 0, so
+  the guard `if config.CHARGE_START_COST != args.start_fee: raise RuntimeError('start fee was not applied
+  before imports')` fires for every non-zero fee (observed locally with `--start-fee 30`). The pricer
+  modules have already bound the requested fee by then, so the guard, not the pricing, is wrong. Not
+  fixed here (lead-owned driver); GERAD's 30 per recharge is therefore not applied.
+* On the L814 subsets energy and plugs do not bind (Sec. 8); they validate the pipeline, not the
+  integer-side improvements. Use P3 (L412) for that.
