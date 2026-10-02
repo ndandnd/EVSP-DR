@@ -1,0 +1,297 @@
+{
+ "contested_cap2": {
+  "columns_count": 16,
+  "columns_sha256": "24e9f1df95026d1abf92831608ea3d21a9efb4215cfe615b21294ead5344b5d3",
+  "dive": null,
+  "dive_selected_count": 2,
+  "dive_selected_sha256": "cb63960b28864cb6df012fe0749be1a37bcbe87f40dd68c758502d76672e95dc",
+  "selected_count": 2,
+  "selected_sha256": "cb63960b28864cb6df012fe0749be1a37bcbe87f40dd68c758502d76672e95dc",
+  "summary": {
+   "certificate_tolerance": 1e-06,
+   "cg_pricing_certified": true,
+   "cg_stop": "pricing_certified",
+   "charging_stage": {
+    "bound": 13.5,
+    "cost": 13.5,
+    "fleet": 2,
+    "status": 2
+   },
+   "columns": 16,
+   "columns_sha256": "9425161915f8013678b523e230c59331a373bee084f854818964756b65cb0965",
+   "dive": {
+    "buses": 2,
+    "charging_cost": 13.5,
+    "columns_after_dive": 16,
+    "fixed": 0,
+    "rmp_objective": 200013.5,
+    "state": "integral",
+    "steps": 0,
+    "theta": 0.7
+   },
+   "fleet_cap": 2,
+   "fleet_stage": {
+    "bound": 2.0,
+    "buses": 2,
+    "status": 2
+   },
+   "last_iteration": {
+    "active_minutes": 1,
+    "active_plug_duals": 1,
+    "affected_keys": 10,
+    "columns": 16,
+    "fleet_dual": -99899991.0,
+    "iteration": 6,
+    "lagrangian_bound": 200013.5,
+    "min_reduced_cost": 0.0,
+    "phase": "combined-cost",
+    "plug_rows": 23,
+    "rmp_objective": 200013.5,
+    "route_weight": 2.0,
+    "smoothing_mispriced": false,
+    "terminal_dual": 0.0,
+    "touched_arcs": 12
+   },
+   "plug_rows_generated": 23,
+   "plug_rows_in_mip": 60,
+   "proof_scope": "expanded_event_graph_capacity_LP_if_certified (1-minute conservative plug rows); MIP_finite_pool_only",
+   "selected_continuous_charging_cost": 10.5,
+   "selected_plug_violations": {},
+   "selected_terminal_kwh": 40.0,
+   "terminal_target_kwh": 0.0,
+   "weighted_full_graph_capacity_lp_lower_bound": 200013.5
+  }
+ },
+ "multi3_gap56_a0": {
+  "columns_count": 114,
+  "columns_sha256": "8142fee2580c4892049a3ceb6e3d6d2b2b3106d66a4ebd95800e7f66d5088d3a",
+  "dive": [
+   {
+    "blocked_minutes": 23,
+    "columns": 114,
+    "fixed": 1,
+    "newly_fixed": [
+     0.5
+    ],
+    "node_stop": "pricing_certified",
+    "rmp_objective": 300018.0
+   }
+  ],
+  "dive_selected_count": 3,
+  "dive_selected_sha256": "48acf7b918d4e15d8f323bc3e2ad754fe3b2cb200271ee0f656745b3f0376b7c",
+  "selected_count": 3,
+  "selected_sha256": "80a3075824d8502235148f356aed6d35966ea0702f1af3a89fba1a9266f5d9f6",
+  "summary": {
+   "certificate_tolerance": 1e-06,
+   "cg_pricing_certified": true,
+   "cg_stop": "pricing_certified",
+   "charging_stage": {
+    "bound": 18.0,
+    "cost": 18.0,
+    "fleet": 3,
+    "status": 2
+   },
+   "columns": 114,
+   "columns_sha256": "1dc298a326117a9ac327c72d3a8717ffebfe0b06e2af85fbd0612b2ab1420cf8",
+   "dive": {
+    "buses": 3,
+    "charging_cost": 18.0,
+    "columns_after_dive": 114,
+    "fixed": 1,
+    "rmp_objective": 300018.0,
+    "state": "integral",
+    "steps": 1,
+    "theta": 0.7
+   },
+   "fleet_cap": 3,
+   "fleet_stage": {
+    "bound": 3.0,
+    "buses": 3,
+    "status": 2
+   },
+   "last_iteration": {
+    "active_minutes": 2,
+    "active_plug_duals": 2,
+    "affected_keys": 13,
+    "columns": 114,
+    "fleet_dual": -199899991.0,
+    "iteration": 11,
+    "lagrangian_bound": 300018.0,
+    "min_reduced_cost": 0.0,
+    "phase": "combined-cost",
+    "plug_rows": 46,
+    "rmp_objective": 300018.0,
+    "route_weight": 3.0,
+    "smoothing_mispriced": false,
+    "terminal_dual": 0.0,
+    "touched_arcs": 81
+   },
+   "plug_rows_generated": 46,
+   "plug_rows_in_mip": 109,
+   "proof_scope": "expanded_event_graph_capacity_LP_if_certified (1-minute conservative plug rows); MIP_finite_pool_only",
+   "selected_continuous_charging_cost": 14.0,
+   "selected_plug_violations": {},
+   "selected_terminal_kwh": 60.0,
+   "terminal_target_kwh": 0.0,
+   "weighted_full_graph_capacity_lp_lower_bound": 300018.0
+  }
+ },
+ "multi4_gap50_a02": {
+  "columns_count": 180,
+  "columns_sha256": "b14453c7a3de893d8ff38b02992b57b4cd0a3a4c27c8cfcb73ccefc9d8971b78",
+  "dive": [
+   {
+    "blocked_minutes": 23,
+    "columns": 180,
+    "fixed": 1,
+    "newly_fixed": [
+     0.5
+    ],
+    "node_stop": "pricing_certified",
+    "rmp_objective": 400027.0
+   },
+   {
+    "blocked_minutes": 46,
+    "columns": 180,
+    "fixed": 2,
+    "newly_fixed": [
+     0.5
+    ],
+    "node_stop": "pricing_certified",
+    "rmp_objective": 400027.0
+   }
+  ],
+  "dive_selected_count": 4,
+  "dive_selected_sha256": "eb176905479b4b95a558aad3aeb7db78cc23282fc9c8e2edd3b7a8077f1fb83b",
+  "selected_count": 4,
+  "selected_sha256": "eb176905479b4b95a558aad3aeb7db78cc23282fc9c8e2edd3b7a8077f1fb83b",
+  "summary": {
+   "certificate_tolerance": 1e-06,
+   "cg_pricing_certified": true,
+   "cg_stop": "pricing_certified",
+   "charging_stage": {
+    "bound": 27.0,
+    "cost": 27.0,
+    "fleet": 4,
+    "status": 2
+   },
+   "columns": 180,
+   "columns_sha256": "e7e1bb12bfe7c9aead1dd15c6935f4704932b607681b52145160d7bcfd975285",
+   "dive": {
+    "buses": 4,
+    "charging_cost": 27.0,
+    "columns_after_dive": 180,
+    "fixed": 2,
+    "rmp_objective": 400027.0,
+    "state": "integral",
+    "steps": 2,
+    "theta": 0.7
+   },
+   "fleet_cap": 4,
+   "fleet_stage": {
+    "bound": 4.0,
+    "buses": 4,
+    "status": 2
+   },
+   "last_iteration": {
+    "active_minutes": 2,
+    "active_plug_duals": 2,
+    "affected_keys": 12,
+    "columns": 180,
+    "fleet_dual": -199899991.0,
+    "iteration": 18,
+    "lagrangian_bound": 400027.0,
+    "min_reduced_cost": 0.0,
+    "phase": "combined-cost",
+    "plug_rows": 76,
+    "rmp_objective": 400027.0,
+    "route_weight": 4.0,
+    "smoothing_mispriced": false,
+    "terminal_dual": 0.0,
+    "touched_arcs": 112
+   },
+   "plug_rows_generated": 76,
+   "plug_rows_in_mip": 100,
+   "proof_scope": "expanded_event_graph_capacity_LP_if_certified (1-minute conservative plug rows); MIP_finite_pool_only",
+   "selected_continuous_charging_cost": 21.0,
+   "selected_plug_violations": {},
+   "selected_terminal_kwh": 80.0,
+   "terminal_target_kwh": 0.0,
+   "weighted_full_graph_capacity_lp_lower_bound": 400027.0
+  }
+ },
+ "multi4_gap56_a02_theta05": {
+  "columns_count": 184,
+  "columns_sha256": "0460799d716eecc0520740b1f23fff0d6ad5560cc24446598820c7e615c56de6",
+  "dive": [
+   {
+    "blocked_minutes": 69,
+    "columns": 184,
+    "fixed": 3,
+    "newly_fixed": [
+     0.5,
+     0.5,
+     0.5
+    ],
+    "node_stop": "capacity_infeasible_artificials_remain",
+    "rmp_objective": 100400027.0
+   }
+  ],
+  "dive_selected_count": null,
+  "dive_selected_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+  "selected_count": 4,
+  "selected_sha256": "03bd93663d612f95711f19280ecc4432fedb4483eb4899c44737769387c5ac72",
+  "summary": {
+   "certificate_tolerance": 1e-06,
+   "cg_pricing_certified": true,
+   "cg_stop": "pricing_certified",
+   "charging_stage": {
+    "bound": 27.0,
+    "cost": 27.0,
+    "fleet": 4,
+    "status": 2
+   },
+   "columns": 184,
+   "columns_sha256": "19c71aea5d3d12a69e2b9adf5866f46dd89ade737d3f2fab58852c6ffa636216",
+   "dive": {
+    "columns_after_dive": 184,
+    "fixed": 3,
+    "rmp_objective": 100400027.0,
+    "state": "infeasible_artificials",
+    "steps": 1,
+    "theta": 0.5
+   },
+   "fleet_cap": 4,
+   "fleet_stage": {
+    "bound": 4.0,
+    "buses": 4,
+    "status": 2
+   },
+   "last_iteration": {
+    "active_minutes": 2,
+    "active_plug_duals": 2,
+    "affected_keys": 13,
+    "columns": 184,
+    "fleet_dual": -199899991.0,
+    "iteration": 13,
+    "lagrangian_bound": 400027.0,
+    "min_reduced_cost": 0.0,
+    "phase": "combined-cost",
+    "plug_rows": 69,
+    "rmp_objective": 400027.0,
+    "route_weight": 4.0,
+    "smoothing_mispriced": false,
+    "terminal_dual": 0.0,
+    "touched_arcs": 144
+   },
+   "plug_rows_generated": 69,
+   "plug_rows_in_mip": 112,
+   "proof_scope": "expanded_event_graph_capacity_LP_if_certified (1-minute conservative plug rows); MIP_finite_pool_only",
+   "selected_continuous_charging_cost": 21.0,
+   "selected_plug_violations": {},
+   "selected_terminal_kwh": 80.0,
+   "terminal_target_kwh": 0.0,
+   "weighted_full_graph_capacity_lp_lower_bound": 400027.0
+  }
+ }
+}
