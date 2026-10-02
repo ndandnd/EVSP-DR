@@ -73,14 +73,18 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
     stop = 'iteration_limit'
     pricing_s = lp_s = 0.0
     rows_added_total = 0
+    # Relaxed-network hooks (optimistic_event_pricer); absent on the conservative network.
+    occupancy = getattr(net, 'column_occupancy', record_occupancy)
+    audit = getattr(net, 'audit_column', None) or (lambda record: audit_energy(net, record))
     # Wentges stability center / best Lagrangian bound / alpha schedule (trip, beta, gamma, plug duals)
-    stabilizer = Stabilizer(trips=rows, target=target, fleet_cap=fleet_cap, plugs=plugs, directional=directional)
+    stabilizer = Stabilizer(trips=rows, target=target, fleet_cap=fleet_cap, plugs=plugs, directional=directional,
+                            occupancy=occupancy)
 
     def add(record):
-        record = audit_energy(net, dict(record))
+        record = audit(dict(record))
         if not record['trips'] or len(set(record['trips'])) != len(record['trips']):
             raise RuntimeError('Empty or repeated-trip route')
-        occ = {k: v for k, v in record_occupancy(record).items() if plugs.get(k[0]) is not None}
+        occ = {k: v for k, v in occupancy(record).items() if plugs.get(k[0]) is not None}
         key = (frozenset(record['trips']), record['terminal_energy_kwh'], record['cost'],
                tuple(sorted(occ.items())))
         if key in seen:
@@ -276,6 +280,11 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
         if ip['incumbent'] is not None:
             dive_start = set(ip['incumbent'])
         save(out / 'summary.json', summary)
+    if mip_seconds is None:  # bound-only runs (run_optimistic_bound): no pool MIP
+        summary['mip'] = 'skipped'
+        save(out / 'summary.json', summary)
+        m.dispose()
+        return summary
     # MIP: every plug row whose column total could exceed its plug count.
     add_rows([k for k, items in incidence.items()
               if k not in cap_rows and sum(c for _v, c in items) > plugs[k[0]]])

@@ -168,7 +168,10 @@ class Stabilizer:
     """Wentges smoothing state shared by every ``cg_loop`` call of one ``run`` (stability centre,
     best Lagrangian bound, current alpha).  ``price`` is called once per CG iteration."""
 
-    def __init__(self, *, trips, target, fleet_cap, plugs, directional=False, alpha0=ALPHA0_AUTO):
+    def __init__(self, *, trips, target, fleet_cap, plugs, directional=False, alpha0=ALPHA0_AUTO, occupancy=None):
+        from capacity_event_pricer import record_occupancy
+        # column -> {(station, minute): count}; relaxed networks (optimistic bound) pass their own rule
+        self.occupancy = occupancy or record_occupancy
         self.trips = tuple(trips)
         self.target = target
         self.fleet_cap = fleet_cap
@@ -193,10 +196,8 @@ class Stabilizer:
                  - sum(lam * self.plugs[k[0]] for k, lam in point[3].items()))
         return value + self.fleet_cap * min(0.0, min_rc)
 
-    @staticmethod
-    def true_rc(record, point):
-        from capacity_event_pricer import record_occupancy
-        occ = record_occupancy(record)
+    def true_rc(self, record, point):
+        occ = self.occupancy(record)
         return (record['cost'] - sum(point[0].get(t, 0.0) for t in record['trips'])
                 - point[1] * record['terminal_energy_kwh'] - point[2]
                 + sum(point[3].get(k, 0.0) * c for k, c in occ.items()))
@@ -209,10 +210,9 @@ class Stabilizer:
         lam = {k: -float(self.plugs[k[0]]) for k in plug_keys}
         if column is None:
             return {t: 1.0 for t in self.trips}, float(self.target), float(K), lam
-        from capacity_event_pricer import record_occupancy
         on = set(column['trips'])
         trips = {t: 1.0 - K * (t in on) for t in self.trips}
-        for k, c in record_occupancy(column).items():
+        for k, c in self.occupancy(column).items():
             if k in lam:
                 lam[k] += K * c
         return trips, float(self.target) - K * column['terminal_energy_kwh'], 0.0, lam
