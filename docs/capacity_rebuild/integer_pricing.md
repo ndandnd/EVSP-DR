@@ -50,6 +50,9 @@ Within its time budget it does the following.
    by lexicographic order (violation, cost). An infeasible incumbent is Zhao et al.'s
    "current, not necessarily feasible, integer solution" (M&R l.400-404).
 2. **Destroy** (neighbourhood schedule, smallest first):
+   * if the incumbent uses fewer than `fleet_cap` buses: D = ∅ first. All incumbent routes are kept
+     and routes are priced for the trips that are still uncovered (S = fleet_cap − |J_IP|). This
+     also covers an empty incumbent (Ĵ = ∅);
    * each single route |D| = 1 (**route replacement**). Routes on overbooked minutes come first,
      then routes in order of decreasing cost. With 5 buses, |D| = 1 equals the paper's default 20 %
      destroy rate (l.1432-1437);
@@ -119,6 +122,7 @@ Main source: Maher & Rönnberg, *Math. Prog. Comp.* 2023, local text
 | (γ, β0) recommended pairs (0.25, 0.1) and (0.9, 0.5) | l.1677 | defaults γ = 0.9, β0 = 0.5 | **adapted**: β0 is *relative*. Trip β starts at β0 × the mean positive trip dual, plug β at β0 × max(max λ̄, charge_kw/60 × max tariff), energy β at β0 × max(β̄, max tariff). Our duals are about 1e5 per route |
 | Add each repair column to RMP-LP and REP; re-solve RMP-LP | Alg. 2 l.12-13 | `add_column`, `resolve_lp` | faithful (the whole priced batch is added, not only one column) |
 | Stop repair pricing when no penalty must grow | Alg. 2 l.15-16 | `theorem2_satisfied` | interpretation: the multiplicative rule updates every β each round, so "no dynamic penalty is updated" is read as "no Theorem-2 inequality violated" |
+| Free-slot neighbourhood D = ∅ when \|J_IP\| < fleet_cap | n/a (the paper assumes a full feasible J_IP) | first entry of `neighbourhoods` | **adaptation**: an elastic incumbent often leaves trips uncovered instead of using another bus or overbooking |
 | [REP] over repair columns J^R only | l.742-760 | `--integer-pricing-rep-columns repair` | faithful option |
 | [REP] over J^R ∪ the Theorem-1-admissible pool | n/a | default `pool` | **adaptation**: a superset of the paper's REP, so its optimum is never worse. Our pool is in memory, and this is the "neighbourhood" sub-MIP of Sadykov et al. l.302-307 |
 | Elastic REP with lexicographic acceptance | n/a (paper assumes a feasible J_IP) | `PoolMIP` slacks, `_better` | **adaptation** for infeasible pools (the task's "repair pricing for infeasible fixings") |
@@ -215,9 +219,10 @@ Suggested 2×2 on the three problem cells: `--integer-pricing-rep-columns {pool,
 
 ## 7. Tests
 
-`python3 -m pytest -q tests/test_integer_pricing.py` (about 4 s):
+`python3 -m pytest -q tests/test_integer_pricing.py` (about 4 s; the full four-file suite takes about 9 min because of the existing enumeration tests):
 
-* `SelectionStatusTests`: violation vector (cover, plug overbooking, energy shortfall).
+* `SelectionStatusTests`: violation vector (cover, plug overbooking, energy shortfall), and the
+  greedy removal that makes Ĵ plug-feasible.
 * `OffFlagRegressionTests`: bit-identical to `40c531a1` when the flag is off (see §4).
 * `IntegerInfeasiblePoolTests`: uses a **constructed certified-LP pool with no plug-feasible selection**.
   * Construction: on `contested_problem`, every 2-trip route must charge 22.5 min inside
@@ -252,7 +257,11 @@ Suggested 2×2 on the three problem cells: `--integer-pricing-rep-columns {pool,
   is safe.
 * β scaling (§3) is our choice. The paper's absolute β0 values do not carry over to duals of about
   1e5. Pilot both (γ, β0) pairs.
-* Ĵ is made plug-feasible by greedy removal, not by an optimal minimum removal.
+* The elastic weights charge one uncovered trip the same as one overbooked plug-minute unit, so an
+  elastic start usually leaves trips uncovered rather than overbooking a window. Ordering conflict
+  routes first is therefore mostly a tiebreak. The free-slot neighbourhood (D = ∅) handles the common
+  case.
+* Ĵ is made plug-feasible by greedy removal (`feasible_partial`, unit-tested), not by an optimal minimum removal.
 * The RMP-LP is re-solved with the dive's fixings released (LB = 0). If an earlier step re-admitted
   big-M artificials to the basis, the hook can do the same, exactly as `cg_loop` does.
 * No new information reaches the LP bound. Closing the integrality gap from below needs branching or

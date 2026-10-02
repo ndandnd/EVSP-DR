@@ -15,7 +15,7 @@ import run_terminal_energy_cg  # noqa: F401,E402  (zero start fee like the campa
 from audit_giro_known_columns import DEPOT  # noqa: E402
 from capacity_event_pricer import CapacityTerminalNetwork, record_occupancy  # noqa: E402
 from config import BUS_COST_KX  # noqa: E402
-from integer_pricing import selection_status  # noqa: E402
+from integer_pricing import feasible_partial, selection_status  # noqa: E402
 from run_terminal_energy_cg import audit_energy  # noqa: E402
 from terminal_energy_pricer import TerminalEnergyNetwork  # noqa: E402
 from test_capacity_event_pricer import A, B, BA, KW, PLUGS, contested_problem, flat_prices  # noqa: E402
@@ -109,6 +109,14 @@ class SelectionStatusTests(unittest.TestCase):
         self.assertEqual(st['violation'], 2)
         st = selection_status(seeds, [0, 3], plugs=PLUGS, trips=(0, 1, 2, 3), target=500.0, fleet_cap=2, g=240)
         self.assertAlmostEqual(st['energy_short_kwh'], 460.0)
+
+    def test_feasible_partial_removes_overbooking_route(self):
+        seeds = infeasible_pool_seeds()
+        destroy = feasible_partial(seeds, PLUGS, [0, 1], [])  # (0,1)@A and (2,3)@A collide on A
+        self.assertEqual(len(destroy), 1)
+        self.assertIn(destroy[0], (0, 1))
+        self.assertEqual(feasible_partial(seeds, PLUGS, [0, 3], []), [])
+        self.assertEqual(feasible_partial(seeds, PLUGS, [0, 1], [1]), [1])
 
 
 class OffFlagRegressionTests(unittest.TestCase):

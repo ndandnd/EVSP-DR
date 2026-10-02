@@ -101,6 +101,23 @@ def selection_status(records, indices, *, plugs, trips, target, fleet_cap, g):
                 charging_cost=cost - BUS_COST_KX * len(indices), feasible=violation <= TOL)
 
 
+def feasible_partial(records, plugs, incumbent, destroy):
+    """Grow D greedily until Ĵ = J_IP minus D overbooks no plug minute (else hard plug rows cannot hold)."""
+    destroy = list(destroy)
+    while True:
+        keep = [i for i in incumbent if i not in destroy]
+        load = defaultdict(int)
+        for i in keep:
+            for s, mm, c in records[i]['capacity_occupancy']:
+                load[(s, mm)] += c
+        over = {k for k, v in load.items() if v > plugs[k[0]]}
+        if not over:
+            return destroy
+        blame = sorted(keep, key=lambda i: (-sum(1 for s, mm, _c in records[i]['capacity_occupancy']
+                                                 if (s, mm) in over), i))
+        destroy.append(blame[0])
+
+
 def _better(a, b):
     """Lexicographic (violation, cost) comparison of two selection_status dicts."""
     if b is None:
@@ -243,17 +260,7 @@ class IntegerPricer:
         return load
 
     def make_feasible_partial(self, incumbent, destroy):
-        """Grow D until Ĵ = J_IP minus D overbooks no plug minute (else hard plug rows cannot hold)."""
-        destroy = list(destroy)
-        while True:
-            keep = [i for i in incumbent if i not in destroy]
-            load = self.load(keep)
-            over = {k for k, v in load.items() if v > self.plugs[k[0]]}
-            if not over:
-                return destroy
-            blame = sorted(keep, key=lambda i: (-sum(1 for s, mm, _c in self.ctx.records[i]['capacity_occupancy']
-                                                     if (s, mm) in over), i))
-            destroy.append(blame[0])
+        return feasible_partial(self.ctx.records, self.plugs, incumbent, destroy)
 
     def neighbourhoods(self, incumbent):
         """Destroy sets, smallest first: every single route, then interacting pairs, then random sets."""
@@ -267,6 +274,10 @@ class IntegerPricer:
         def stations(i):
             return {s for s, _m, _c in records[i]['capacity_occupancy']}
 
+        if n < self.ctx.fleet_cap:
+            # adaptation: a free bus slot -> first keep every incumbent route (D = ∅) and price
+            # routes for what is still uncovered; also gives Ĵ = ∅ for an empty incumbent
+            yield []
         singles = sorted(incumbent, key=lambda i: (-touches(i), -records[i]['cost'], i))
         yield from ([i] for i in singles)
         ordered = sorted(incumbent)
@@ -394,6 +405,7 @@ class IntegerPricer:
 
     # ---- LNS -------------------------------------------------------------------------------------
     def rep(self, partial, incumbent, repair_columns, deadline):
+        self.pool.sync()  # repair columns must be in pool.incidence before the Theorem-1 filter
         load = self.load(partial)
         forbidden = set()
         for k, used in load.items():
