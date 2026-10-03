@@ -317,6 +317,10 @@ class SupergradientTests(unittest.TestCase):
             self.assertGreater(negative, 0, name)
 
 
+# fixtures whose phase-I columns legitimately change under zero-real-cost phase-I pricing (09495a53)
+PHASE_ONE_CHANGED = {'problem_t150'}
+
+
 class LegacyBitIdentityTests(unittest.TestCase):
     """smoothing off (0) and fixed alpha must reproduce the pre-refactor driver (frozen copy) exactly."""
 
@@ -329,6 +333,17 @@ class LegacyBitIdentityTests(unittest.TestCase):
                     old, old_out = run_case(name, tmp, 'old', runner=legacy.run, **kw)
                     new, new_out = run_case(name, tmp, 'new', **kw)
                     msg = f'{name} alpha={alpha}'
+                    if name in PHASE_ONE_CHANGED:
+                        # 09495a53 prices phase I with zero real cost, so phase-I columns may take a
+                        # different (equally feasible) charging window. Phase II reprices from the true
+                        # costs: certificate, LP bound and final MIP must still match the legacy driver.
+                        self.assertTrue(old['cg_pricing_certified'] and new['cg_pricing_certified'], msg)
+                        self.assertAlmostEqual(old['weighted_full_graph_capacity_lp_lower_bound'],
+                                               new['weighted_full_graph_capacity_lp_lower_bound'], places=6, msg=msg)
+                        self.assertAlmostEqual(old['charging_stage']['cost'], new['charging_stage']['cost'],
+                                               places=6, msg=msg)
+                        self.assertEqual(old['fleet_stage']['buses'], new['fleet_stage']['buses'], msg)
+                        continue
                     self.assertEqual((old_out / 'columns.jsonl').read_bytes(), (new_out / 'columns.jsonl').read_bytes(), msg)
                     for f in ('iterations.json', 'summary.json', 'dive.json', 'selected_routes.json'):
                         if (old_out / f).exists() or (new_out / f).exists():
