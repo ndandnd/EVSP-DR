@@ -23,6 +23,7 @@ from config import (
     CHARGE_START_COST,
     charge_cost_premium,
 )
+from station_power import StationPower
 from utils_v2 import base_station_name
 
 
@@ -106,7 +107,8 @@ def realize_expanded_path(
 
     try:
         g_kwh = float(g_kwh)
-        charge_kw = float(charge_kw)
+        power = StationPower.coerce(charge_kw)  # scalar or station-specific
+        charge_kw = power.min_kw  # only used for the positivity/finiteness gate below
         reserve_kwh = float(reserve_kwh)
         soc_step = float(soc_step)
         block_min = int(block_min)
@@ -134,9 +136,14 @@ def realize_expanded_path(
             "classification": "infeasible_after_realization",
             "reason": f"unsupported time model: {time_model}",
         }
+    if time_model == "uniform" and not power.uniform:
+        return None, {
+            "classification": "infeasible_after_realization",
+            "reason": "uniform block time model requires one charging power",
+        }
     levels = int(g_kwh / soc_step) + 1
     grid = [round(index * soc_step, 6) for index in range(levels)]
-    block_kwh = charge_kw * block_min / 60.0
+    block_kwh = power.default_kw * block_min / 60.0
     nodes = list(record.get("route_nodes", record.get("route", [])) or [])
     trips = list(record.get("trips") or [])
     node_trips = [
@@ -302,7 +309,7 @@ def realize_expanded_path(
             continuous_entry_soc = continuous_soc
             grid_entry_soc = grid_soc
             if time_model == "event":
-                available = duration * charge_kw / 60.0
+                available = duration * power.kw(node) / 60.0
                 target_soc = grid_soc + recorded
                 target_level = int(round(target_soc / soc_step))
                 if (
@@ -469,7 +476,7 @@ def realize_expanded_path(
         "expanded_grid_terminal_soc_kwh": grid_soc,
         "discarded_grid_residual_kwh": total_discarded,
         "changed": changed,
-        "charge_kw": charge_kw,
+        **power.record(),
         "block_min": block_min,
         "trace": trace,
         "pricing_cost_semantics": "expanded_grid_cost_unchanged",
@@ -527,8 +534,10 @@ def blocks_from_continuous_stops(
     }
     if len({len(value) for value in fields.values()}) != 1:
         raise ValueError("charging stop fields have different lengths")
+    power = StationPower.coerce(charge_kw)
     blocks = []
     for stop_index, station in enumerate(fields["stations"]):
+        station_kw = power.kw(station)
         start = float(fields["cst"][stop_index])
         end = float(fields["cet"][stop_index])
         remaining = float(fields["kwh"][stop_index])
@@ -552,11 +561,11 @@ def blocks_from_continuous_stops(
         while remaining > TOLERANCE:
             hour_end = (int(cursor // 60) + 1) * 60.0
             segment_end = min(end, hour_end)
-            capacity = max(0.0, segment_end - cursor) * charge_kw / 60.0
+            capacity = max(0.0, segment_end - cursor) * station_kw / 60.0
             if capacity <= TOLERANCE:
                 raise ValueError("charging stop lacks time for recorded kWh")
             energy = min(remaining, capacity)
-            actual_end = cursor + energy * 60.0 / charge_kw
+            actual_end = cursor + energy * 60.0 / station_kw
             blocks.append({
                 "stop_index": stop_index,
                 "block_index": block_index,
@@ -644,7 +653,7 @@ def validate_continuous_charging_blocks(
         ):
             raise ValueError("continuous charging blocks overlap across stops")
         global_previous_end = end
-        capacity = (end - start) * float(charge_kw) / 60.0
+        capacity = (end - start) * StationPower.coerce(charge_kw).kw(station) / 60.0
         if (
             realized < -TOLERANCE
             or expanded < -TOLERANCE
@@ -747,7 +756,7 @@ def realized_costs(
         blocks = blocks_from_continuous_stops(
             expanded_record,
             station_prices=station_prices,
-            charge_kw=float(mapping["charge_kw"]),
+            charge_kw=StationPower.from_mapping(mapping),
         )
         remaining_by_stop = list(
             (record.get("charging_stops") or {}).get("kwh", [])
@@ -757,7 +766,7 @@ def realized_costs(
             realized = min(
                 remaining_by_stop[stop_index],
                 (float(block["end_min"]) - float(block["start_min"]))
-                * float(mapping["charge_kw"]) / 60.0,
+                * StationPower.from_mapping(mapping).kw(block["station"]) / 60.0,
             )
             block["realized_kwh"] = realized
             remaining_by_stop[stop_index] -= realized
@@ -790,7 +799,7 @@ def realized_costs(
         record,
         blocks,
         station_prices=station_prices,
-        charge_kw=float(mapping["charge_kw"]),
+        charge_kw=StationPower.from_mapping(mapping),
     )
     return {
         "stored_expanded_grid_cost": float(record["cost"]),

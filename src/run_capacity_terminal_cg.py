@@ -29,6 +29,7 @@ from config import BUS_COST_KX, CHARGING_STATIONS  # noqa: E402
 from dive_strategies import MODES as DIVE_MODES, DiveContext, run_dive  # noqa: E402
 from run_terminal_energy_cg import audit_energy, save, sha, NO_SELECTION_EXIT  # noqa: E402
 from stabilization import Stabilizer, add_columns, parse_smoothing, resolve_partial_pricing  # noqa: E402
+from station_power import StationPower, parse_station_kw  # noqa: E402
 from utils_v2 import load_station_hourly_prices  # noqa: E402
 import capacity_event_pricer  # noqa: E402
 import event_pricer_network  # noqa: E402
@@ -132,6 +133,12 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
                 out_keys.append(k)
         return out_keys
 
+    power = getattr(net, 'power', None)
+    if seeds and power is not None and not power.uniform:
+        # Inherited routes carry charging windows/costs from their source physics; under a station-specific
+        # map they need re-realization and repricing first (AGENTS.md). Refuse rather than admit stale seeds.
+        raise ValueError('--seed-routes is not supported with station-specific charging power '
+                         f'{power.record()}; re-realize the seeds under the new physics first')
     for record in seeds:
         add(record)
     if not seeds:
@@ -422,7 +429,9 @@ def main():
     p.add_argument('--partition', action='store_true',
                    help="trip rows '= 1' (exactly-once service, GERAD MDEVSP rule) instead of covering '>= 1'")
     p.add_argument('--soc-step', type=float, default=2.5, help='SOC grid step in kWh (event graph discretization)')
-    p.add_argument('--charge-kw', type=float, default=350.0)
+    p.add_argument('--charge-kw', type=float, default=350.0, help='default charging power (kW)')
+    p.add_argument('--station-kw', default=None,
+                   help="per-station power overrides, e.g. 'PARX=60' (GIRO depot); others keep --charge-kw")
     p.add_argument('--battery-kwh', type=float, default=240.0)
     p.add_argument('--start-fee', type=float, default=0.0, help='per-charge start fee (chains used 5)')
     p.add_argument('--non-strict-tariff', action='store_true',
@@ -447,9 +456,10 @@ def main():
                 for m in (capacity_event_pricer, event_pricer_network, expanded_path_realization)}
     if any(v != args.start_fee for v in captured.values()) or config.CHARGE_START_COST != args.start_fee:
         raise RuntimeError(f'start fee {args.start_fee} not applied consistently: {captured}')
+    power = StationPower(args.charge_kw, parse_station_kw(args.station_kw))
     net = CapacityTerminalNetwork(problem, prices, plugs=plugs, soc_step=args.soc_step, block_min=5,
                                   g_kwh=args.battery_kwh, charge_kw=args.charge_kw, reserve_kwh=0,
-                                  strict_tariff_coverage=not args.non_strict_tariff)
+                                  strict_tariff_coverage=not args.non_strict_tariff, station_kw=power.overrides)
     graph_seconds = time.monotonic() - tick
     seeds = []
     for path in args.seed_routes:
@@ -477,7 +487,7 @@ def main():
     result['input_hashes'] = {str(path): sha(path) for path in
                               [data / args.csv, Path(args.prices), data / 'Ref_dict.csv', data / 'par_ref_dhd.csv']}
     result['inputs'] = dict(data_dir=str(data), instance=str(data / args.csv), tariff=str(Path(args.prices)))
-    result['physics'] = dict(battery_kwh=args.battery_kwh, initial_kwh=args.battery_kwh, charge_kw=args.charge_kw,
+    result['physics'] = dict(battery_kwh=args.battery_kwh, initial_kwh=args.battery_kwh, **power.record(),
                              reserve_kwh=0, soc_step=args.soc_step, time_step=5, shared_capacity=True,
                              plug_rows='1-minute conservative, lazy', charge_start_fee=args.start_fee,
                              coverage='partition' if args.partition else 'cover',

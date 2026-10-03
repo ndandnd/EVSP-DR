@@ -209,7 +209,7 @@ class OptimisticArcsMixin:
         if cache_key not in self._window_cache:
             self._window_cache[cache_key] = _best_charge_window(
                 station, arrival, latest, energy, event_times=self.events,
-                station_prices=self.prices, charge_kw=self.charge_kw)
+                station_prices=self.prices, charge_kw=self.power.kw(station))
         return self._window_cache[cache_key]
 
     @staticmethod
@@ -237,7 +237,7 @@ class OptimisticArcsMixin:
         latest = float(deadline) - outbound_min
         a_hat = self.grid[level] - self.problem.trip_energy[trip] - inbound_kwh
         energy = self._opt_energy(a_hat, int(target_level), outbound_kwh, successor is None)
-        duration = energy * 60.0 / self.charge_kw
+        duration = energy * 60.0 / self.power.kw(station)
         return self._opt_action(trip, successor, station, arrival, latest, start,
                                 None if start is None else start + duration, energy, inbound_min,
                                 outbound_min, inbound_kwh, outbound_kwh, a_hat, int(target_level))
@@ -298,7 +298,7 @@ class OptimisticArcsMixin:
                 energy = self._opt_energy(a_hat, exit_level, action['outbound_kwh'], successor is None)
                 if abs(energy - float(action['kwh'])) > 1e-6:
                     raise RuntimeError(f'optimistic charge energy mismatch {energy} != {action["kwh"]}')
-                duration = energy * 60.0 / self.charge_kw
+                duration = energy * 60.0 / self.power.kw(action['station'])
                 cst, cet = float(action['cst']), float(action['cet'])
                 if (cst < action['arrival_min'] - 1e-6 or cet > action['deadline_min'] + 1e-6
                         or abs(cet - cst - duration) > 1e-6):
@@ -310,7 +310,7 @@ class OptimisticArcsMixin:
                     stops['cet'].append(cet)
                     stops['kwh'].append(energy)
                     cost += CHARGE_START_COST + _window_cost(action['station'], cst, duration, energy,
-                                                             self.prices, self.charge_kw)
+                                                             self.prices, self.power.kw(action['station']))
                 if successor is None:
                     credit = self.grid[exit_level] - action['outbound_kwh']
                 else:
@@ -423,7 +423,7 @@ class OptimisticCapacityNetwork(OptimisticArcsMixin, CapacityTerminalNetwork):
         has not yet entered).  Hence the minimum is attained on
             {arrival, latest - dur, 60h, 60h - dur, m + 0.5, m + 0.5 - dur : m active}.
         """
-        P = self.charge_kw
+        P = self.power.kw(station)
         prem = float(charge_cost_premium) if real_cost else 0.0
         prefix, active = index.get(station, (None, np.zeros(0, dtype=np.int64)))
         hours = 60.0 * np.arange(int(math.ceil(H / 60.0)) + 1, dtype=np.float64)
@@ -460,7 +460,7 @@ class OptimisticCapacityNetwork(OptimisticArcsMixin, CapacityTerminalNetwork):
 
     def best_window(self, station, arrival, latest, energy, index):
         """Scalar reference (tests): exact min over the strict-midpoint candidate set."""
-        duration = float(energy) * 60.0 / self.charge_kw
+        duration = float(energy) * 60.0 / self.power.kw(station)
         hi = latest - duration
         if hi < arrival - TOL:
             return None

@@ -60,7 +60,7 @@ def resolve_inputs(summary):
 
 def audit_energy(net, record):
     realized, detail = realize_expanded_path(
-        net.problem, record, g_kwh=net.g, charge_kw=net.charge_kw,
+        net.problem, record, g_kwh=net.g, charge_kw=getattr(net, 'power', net.charge_kw),
         reserve_kwh=net.reserve, soc_step=net.soc_step,
         block_min=net.block_min, time_model='event')
     if realized is None:

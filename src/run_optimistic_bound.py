@@ -178,7 +178,8 @@ def _upper_bound(cons, *, selection_dir=None, problem=None, prices=None, input_p
                or not math.isfinite(cons[k]) or cons[k] < 0 for k in ('terminal_target_kwh', 'fleet_cap')):
             raise ValueError('invalid master target/fleet cap')
         plugs = _normalized_plugs(cons.get('plugs'))
-        stub = SimpleNamespace(problem=problem, g=physics['battery_kwh'], charge_kw=physics['charge_kw'],
+        from station_power import StationPower
+        stub = SimpleNamespace(problem=problem, g=physics['battery_kwh'], charge_kw=StationPower.from_mapping(physics),
                                reserve=physics['reserve_kwh'], soc_step=physics['soc_step'],
                                block_min=physics['time_step'])
         curves = normalize_event_station_prices(prices, horizon_min=HORIZON_MIN,
@@ -389,7 +390,9 @@ def main():
     p.add_argument('--fleet-cap', type=int, default=5)
     p.add_argument('--plugs', default=json.dumps(DEFAULT_PLUGS))
     p.add_argument('--soc-step', type=float, default=2.5, help='SOC grid step in kWh (both graphs)')
-    p.add_argument('--charge-kw', type=float, default=350.0)
+    p.add_argument('--charge-kw', type=float, default=350.0, help='default charging power (kW)')
+    p.add_argument('--station-kw', default=None,
+                   help="per-station overrides, e.g. 'PARX=60' (GIRO depot); same map on both graphs")
     p.add_argument('--battery-kwh', type=float, default=240.0)
     p.add_argument('--start-fee', type=float, default=0.0, help='per-charge start fee (chains used 5)')
     p.add_argument('--non-strict-tariff', action='store_true')
@@ -416,9 +419,12 @@ def main():
     problem = build_problem(data, args.csv, max_station_to_trip_wait_min=HORIZON_MIN)
     prices = load_station_hourly_prices(Path(args.prices), CHARGING_STATIONS)
     plugs = json.loads(args.plugs)
+    from station_power import StationPower, parse_station_kw
+    power = StationPower(args.charge_kw, parse_station_kw(args.station_kw))
     graph_kw = dict(plugs=plugs, soc_step=args.soc_step, block_min=5, g_kwh=args.battery_kwh, charge_kw=args.charge_kw,
-                    reserve_kwh=0, strict_tariff_coverage=not args.non_strict_tariff)
-    physics = dict(battery_kwh=args.battery_kwh, initial_kwh=args.battery_kwh, charge_kw=args.charge_kw,
+                    reserve_kwh=0, strict_tariff_coverage=not args.non_strict_tariff, station_kw=power.overrides)
+    # station_kw is recorded only when it differs from uniform power (legacy summaries stay identical)
+    physics = dict(battery_kwh=args.battery_kwh, initial_kwh=args.battery_kwh, **power.record(),
                    reserve_kwh=0, soc_step=args.soc_step, time_step=5, charge_start_fee=args.start_fee,
                    non_strict_tariff=bool(args.non_strict_tariff), coverage='cover', shared_capacity=True,
                    bus_cost_kx=BUS_COST_KX,

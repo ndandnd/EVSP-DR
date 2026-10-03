@@ -23,6 +23,7 @@ from expanded_path_realization import (
 )
 from fixed_duty_continuous_optimizer import _segments
 from run_exact_pool_mip import validate_injected_route
+from station_power import StationPower
 from utils_v2 import base_station_name
 
 
@@ -160,12 +161,16 @@ class EventExpandedNetwork:
         strict_tariff_coverage=False,
         arc_mode="lazy",
         fixed_sequence_index=False,
+        station_kw=None,
     ):
         self.problem = problem
         self.soc_step = float(soc_step)
         self.block_min = int(block_min)
         self.g = float(g_kwh)
-        self.charge_kw = float(charge_kw)
+        # ``charge_kw`` is the default rate; ``station_kw`` overrides it per base station
+        # (e.g. {'PARX': 60}). Every window uses ``self.power.kw(station)``.
+        self.power = StationPower(charge_kw, station_kw)
+        self.charge_kw = self.power.default_kw
         self.reserve = float(reserve_kwh)
         self.strict_tariff_coverage = bool(strict_tariff_coverage)
         if arc_mode not in {"explicit", "lazy"}:
@@ -503,7 +508,7 @@ class EventExpandedNetwork:
                             station, arrival, latest, energy,
                             event_times=self.events,
                             station_prices=self.prices,
-                            charge_kw=self.charge_kw,
+                            charge_kw=self.power.kw(station),
                         )
                     selected = self._window_cache[cache_key]
                     if selected is None:
@@ -700,7 +705,7 @@ class EventExpandedNetwork:
                         energy,
                         event_times=self.events,
                         station_prices=self.prices,
-                        charge_kw=self.charge_kw,
+                        charge_kw=self.power.kw(station),
                     )
                     if selected is None:
                         raise RuntimeError(
@@ -787,7 +792,7 @@ class EventExpandedNetwork:
             self.problem,
             expanded_record,
             g_kwh=self.g,
-            charge_kw=self.charge_kw,
+            charge_kw=self.power,
             reserve_kwh=self.reserve,
             soc_step=self.soc_step,
             block_min=self.block_min,
@@ -807,7 +812,7 @@ class EventExpandedNetwork:
         blocks = costs["continuous_realized_charging_blocks"]
         cost = float(costs["recomputed_expanded_grid_cost"])
         reason = validate_injected_route(
-            self.problem, record, self.g, self.charge_kw,
+            self.problem, record, self.g, self.power,
             self.reserve, HORIZON_MIN, arrival_grace_min=0.0,
         )
         if reason is not None:
@@ -1196,6 +1201,8 @@ class EventExpandedNetwork:
                 station: len(times)
                 for station, times in self.events.items()
             },
+            **({"station_kw": self.power.record()["station_kw"]}
+               if not self.power.uniform else {}),
             "event_lattice_sha256": hashlib.sha256(json.dumps(
                 {
                     station: list(times)

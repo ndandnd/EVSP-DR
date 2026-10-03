@@ -196,7 +196,7 @@ class CapacityTerminalNetwork(TerminalEnergyNetwork):
 
     def energy_cost(self, station, start, duration):
         f = self._F(station, np.array([start, start + duration], dtype=np.float64))
-        return float((self.charge_kw / 60.0) * float(charge_cost_premium) * (f[1] - f[0]))
+        return float((self.power.kw(station) / 60.0) * float(charge_cost_premium) * (f[1] - f[0]))
 
     # ------------------------------------------------------------------ pricing
     def _dual_index(self, cap_duals):
@@ -213,7 +213,7 @@ class CapacityTerminalNetwork(TerminalEnergyNetwork):
 
     def _window_search(self, station, keys, index, *, real_cost=True):
         """Vectorised exact best window for the given keys of one station: (cost, start) arrays."""
-        P = self.charge_kw
+        P = self.power.kw(station)
         prem = float(charge_cost_premium) if real_cost else 0.0
         prefix, active = index.get(station, (None, np.zeros(0, dtype=np.int64)))
         hours = 60.0 * np.arange(int(math.ceil(H / 60.0)) + 1, dtype=np.float64)
@@ -250,7 +250,7 @@ class CapacityTerminalNetwork(TerminalEnergyNetwork):
 
     def best_window(self, station, arrival, latest, energy, index):
         """Scalar reference (tests): exact min over window starts. Returns (cost, start) or None."""
-        duration = float(energy) * 60.0 / self.charge_kw
+        duration = float(energy) * 60.0 / self.power.kw(station)
         hi = latest - duration
         if hi < arrival - TOL:
             return None
@@ -374,7 +374,7 @@ class CapacityTerminalNetwork(TerminalEnergyNetwork):
         soc_exit = self.grid[level] - self.problem.trip_energy[trip]
         entry = _floor_level(self.grid, self.soc_step, soc_exit - inbound_kwh)
         energy = self.grid[target_level] - self.grid[entry]
-        duration = energy * 60.0 / self.charge_kw
+        duration = energy * 60.0 / self.power.kw(station)
         return {
             'kind': 'charge', 'from_trip': trip, 'next_trip': successor, 'station': station,
             'arrival_min': arrival, 'deadline_min': latest,
@@ -411,7 +411,7 @@ class CapacityTerminalNetwork(TerminalEnergyNetwork):
             from event_pricer_network import _best_charge_window
             sel = _best_charge_window(station, action['arrival_min'], action['deadline_min'], action['kwh'],
                                       event_times=self.events, station_prices=self.prices,
-                                      charge_kw=self.charge_kw)
+                                      charge_kw=self.power.kw(station))
             action['cst'], action['cet'] = sel[1], sel[2]
             return action
         kid = int(self.a_key[lo + j])
@@ -421,7 +421,7 @@ class CapacityTerminalNetwork(TerminalEnergyNetwork):
             from event_pricer_network import _best_charge_window
             sel = _best_charge_window(station, float(self.key_arrival[kid]), float(self.key_latest[kid]),
                                       float(self.key_energy[kid]), event_times=self.events,
-                                      station_prices=self.prices, charge_kw=self.charge_kw)
+                                      station_prices=self.prices, charge_kw=self.power.kw(station))
             start = sel[1]
         return self._charge_action(source, target, station, int(self.a_exit[lo + j]), float(start))
 
@@ -482,7 +482,7 @@ class CapacityTerminalNetwork(TerminalEnergyNetwork):
                     from event_pricer_network import _best_charge_window
                     sel = _best_charge_window(station, float(self.key_arrival[kid]), float(self.key_latest[kid]),
                                               float(self.key_energy[kid]), event_times=self.events,
-                                              station_prices=self.prices, charge_kw=self.charge_kw)
+                                              station_prices=self.prices, charge_kw=self.power.kw(station))
                     start = sel[1]
                 terminal = self._charge_action(source, self.SINK, station, int(self.t_exit[i]), float(start))
             actions, node = [terminal], source
