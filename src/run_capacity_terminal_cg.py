@@ -259,11 +259,15 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
                 # small relative to the dual scale; otherwise stop for audit.
                 scale = max([1.0, abs(energy_row.Pi), abs(fleet_row.Pi)] + [abs(r.Pi) for r in rows.values()])
                 artificial_left = sum(v.X for v in artificial)
-                if (phase == 'combined-cost' and min_rc >= -max(1e-4, 1e-12 * scale)
+                effective = max(1e-4, 1e-12 * scale)
+                # reached only after an exact (raw-dual) pass: smoothed passes without new columns
+                # force an exact pass above
+                if (phase == 'combined-cost' and exact_pass and min_rc >= -effective
                         and artificial_left <= 1e-7):
                     certified = True
                     stop = 'pricing_certified_within_tolerance'
-                    history[-1]['tolerance_certificate'] = dict(min_rc=min_rc, dual_scale=scale)
+                    history[-1]['tolerance_certificate'] = dict(min_rc=min_rc, dual_scale=scale,
+                                                                effective_tolerance=effective)
                 else:
                     stop = 'negative_reduced_cost_duplicate_requires_audit'
                 break
@@ -291,7 +295,8 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
     if certified:
         summary['weighted_full_graph_capacity_lp_lower_bound'] = (
             last['rmp_objective'] + fleet_cap * min(0.0, last['min_reduced_cost']))
-        summary['certificate_tolerance'] = rc_eps
+        # the bound above uses the actual min reduced cost; record the tolerance actually applied
+        summary['certificate_tolerance'] = (last.get('tolerance_certificate') or {}).get('effective_tolerance', rc_eps)
     save(out / 'summary.json', summary)
     dive_start = None
     if dive_seconds > 0 and phase == 'combined-cost':
