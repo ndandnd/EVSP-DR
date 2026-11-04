@@ -46,7 +46,10 @@ DEFAULT_PLUGS = {'2190L': 1, '4808': 1, '7880C': 1, 'JON_A': 1, '3127L': 2, 'PAR
 def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, seeds=(),
         max_iters=100000, rc_eps=1e-6, viol_tol=1e-6, smoothing=0.0, dive_seconds=0.0, dive_theta=0.7,
         partial_pricing=None, directional=False, dive_mode='simple', dive_options=None,
-        integer_pricing_seconds=0.0, integer_pricing_options=None, partition=False):
+        integer_pricing_seconds=0.0, integer_pricing_options=None, partition=False, seed_realization=None):
+    # seed_realization: None = seeds are admitted as given (historical path). A dict {'mode':
+    # 'matched'|'frontier'|'cheapest', 'provenance': {...}} keeps only each seed's trip sequence (current
+    # solver trip ids) and re-realizes its charging on ``net`` (seed_realization.realize_seeds).
     # partition: trip rows '= 1' (every trip served exactly once, as in GERAD's MDEVSP) instead of
     # covering '>= 1'. Trip duals are then free in sign; the DAG pricing handles any sign.
     if partition and integer_pricing_seconds > 0:
@@ -134,14 +137,25 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
         return out_keys
 
     power = getattr(net, 'power', None)
-    if seeds and power is not None and not power.uniform:
+    seed_report = None
+    if seed_realization is not None:
+        # Keep only trip sequences; charging, cost and return energy come from the current physics.
+        from seed_realization import realize_seeds
+        tick = time.monotonic()
+        seeds, seed_report = realize_seeds(net, seeds, mode=seed_realization.get('mode', 'matched'))
+        seed_report.update(seed_realization.get('provenance') or {})
+        seed_report['realization_seconds'] = time.monotonic() - tick
+    elif seeds and power is not None and not power.uniform:
         # Inherited routes carry charging windows/costs from their source physics; under a station-specific
         # map they need re-realization and repricing first (AGENTS.md). Refuse rather than admit stale seeds.
         raise ValueError('--seed-routes is not supported with station-specific charging power '
-                         f'{power.record()}; re-realize the seeds under the new physics first')
-    for record in seeds:
-        add(record)
-    if not seeds:
+                         f'{power.record()}; re-realize the seeds under the new physics first (--seed-realize)')
+    admitted = sum(1 for record in seeds if add(record))
+    if seed_report is not None:
+        seed_report.update(admitted_columns=admitted, realized_duplicates_in_master=len(seeds) - admitted,
+                           initial_columns='realized_seeds' if admitted else 'default_direct_singletons')
+    # historical rule: default columns only without seeds; realized seeds may all be rejected
+    if (not admitted) if seed_report is not None else (not seeds):
         for node, cost, trip, source_action in net._source_candidates():
             for sink_cost, energy, action in net.terminal_options.get(node, []):
                 if action['kind'] == 'direct':
@@ -292,6 +306,8 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
                    columns_sha256=sha(out / 'columns.jsonl') if records else None)
     if partition:  # covering summaries stay byte-identical to earlier runs
         summary['master_trip_rows'] = 'partition (= 1)'
+    if seed_report is not None:  # absent on the historical path (byte-identical summaries)
+        summary['seed_realization'] = seed_report
     if certified:
         summary['weighted_full_graph_capacity_lp_lower_bound'] = (
             last['rmp_objective'] + fleet_cap * min(0.0, last['min_reduced_cost']))
@@ -385,6 +401,33 @@ def problem_kwargs(max_trip2trip_min=None):
     return kwargs
 
 
+def realization_seeds(args, instance):
+    """Seed routes in current solver trip ids plus the provenance of every source."""
+    from seed_realization import instance_trip_map, load_run_seeds, map_routes
+    seeds, sources = [], []
+    for path in args.seed_routes:
+        routes = json.loads(Path(path).read_text())
+        source = dict(kind='route_file', path=str(path), sha256=sha(path))
+        if args.seed_routes_instance:
+            mapping, conflicts, identity = instance_trip_map(args.seed_routes_instance, instance)
+            source.update(source_instance=str(args.seed_routes_instance),
+                          source_instance_sha256=sha(args.seed_routes_instance), trip_identity=identity)
+        else:
+            mapping, conflicts = None, ()
+            source['trip_identity'] = dict(identity='current_instance_solver_index')
+        mapped, source['mapping'] = map_routes(routes, mapping, conflicts)
+        seeds.extend(mapped)
+        sources.append(source)
+    for i, run_dir in enumerate(args.seed_from_run):
+        override = args.seed_source_csv[i] if args.seed_source_csv else None
+        routes, source_csv, source = load_run_seeds(run_dir, args.seed_scope, override)
+        mapping, conflicts, source['trip_identity'] = instance_trip_map(source_csv, instance)
+        mapped, source['mapping'] = map_routes(routes, mapping, conflicts)
+        seeds.extend(mapped)
+        sources.append(source)
+    return seeds, dict(mode=args.seed_realize, provenance=dict(sources=sources))
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--data-dir', required=True)
@@ -443,6 +486,24 @@ def main():
                    help='extend the last tariff hour to the horizon (24-hour tariffs used by the chains)')
     p.add_argument('--seed-routes', action='append', default=[],
                    help='route JSON list (e.g. a fixed_duty frontier_routes.json) added as initial columns')
+    p.add_argument('--seed-realize', nargs='?', const='matched', default=None,
+                   choices=('matched', 'frontier', 'cheapest'),
+                   help='keep only seed trip sequences and re-realize their charging under the CURRENT physics. '
+                        'Per sequence, from its cost/return-energy Pareto set: matched (bare flag) = cheapest '
+                        'route + per source return energy the cheapest route returning at least as much; '
+                        'frontier = every Pareto route (about G/soc_step routes per sequence); cheapest = one. '
+                        'Required for seeds under station-specific power and for --seed-from-run')
+    p.add_argument('--seed-routes-instance', default=None,
+                   help='instance CSV the --seed-routes trip ids refer to (mapped by Ordered_Trip_ID); '
+                        'default: the current instance (requires --seed-realize)')
+    p.add_argument('--seed-from-run', action='append', default=[],
+                   help='previous run directory (summary.json, columns.jsonl, selected_routes.json); '
+                        'hash-verified, mapped by Ordered_Trip_ID, re-realized (requires --seed-realize)')
+    p.add_argument('--seed-scope', choices=('selected', 'pool'), default='selected',
+                   help='--seed-from-run: the selected routes or every authenticated column')
+    p.add_argument('--seed-source-csv', action='append', default=[],
+                   help='local copy of a --seed-from-run source instance (one per run, same order); '
+                        'must match the recorded input hash')
     p.add_argument('--max-trip2trip-min', type=float, default=None,
                    help='max idle minutes on a direct trip->trip arc (default: build_problem default 57; '
                         'GERAD MDEVSP beta = 45)')
@@ -456,19 +517,31 @@ def main():
     partial = resolve_partial_pricing(args.partial_pricing, plugs)
     if args.directional_smoothing and args.smoothing != 'auto':
         raise SystemExit('--directional-smoothing requires --smoothing auto')
+    seed_inputs = bool(args.seed_routes or args.seed_from_run)
+    if (args.seed_from_run or args.seed_routes_instance) and not args.seed_realize:
+        raise SystemExit('--seed-from-run / --seed-routes-instance require --seed-realize')
+    if args.seed_realize and not seed_inputs:
+        raise SystemExit('--seed-realize needs --seed-routes or --seed-from-run')
+    if args.seed_source_csv and len(args.seed_source_csv) != len(args.seed_from_run):
+        raise SystemExit('give one --seed-source-csv per --seed-from-run')
+    # authenticate and map realization seeds before the (long) graph build
+    realization = realization_seeds(args, data / args.csv) if args.seed_realize else None
     tick = time.monotonic()
     captured = {m.__name__: m.CHARGE_START_COST
                 for m in (capacity_event_pricer, event_pricer_network, expanded_path_realization)}
     if any(v != args.start_fee for v in captured.values()) or config.CHARGE_START_COST != args.start_fee:
         raise RuntimeError(f'start fee {args.start_fee} not applied consistently: {captured}')
     power = StationPower(args.charge_kw, parse_station_kw(args.station_kw))
+    if seed_inputs and not power.uniform and not args.seed_realize:
+        raise SystemExit(f'seeds under station-specific power {power.record()} require --seed-realize')
     net = CapacityTerminalNetwork(problem, prices, plugs=plugs, soc_step=args.soc_step, block_min=5,
                                   g_kwh=args.battery_kwh, charge_kw=args.charge_kw, reserve_kwh=0,
                                   strict_tariff_coverage=not args.non_strict_tariff, station_kw=power.overrides)
     graph_seconds = time.monotonic() - tick
-    seeds = []
-    for path in args.seed_routes:
-        seeds.extend(json.loads(Path(path).read_text()))
+    seeds, seed_realization = realization or ([], None)
+    if realization is None:
+        for path in args.seed_routes:
+            seeds.extend(json.loads(Path(path).read_text()))
     dive_options = dict(max_discrepancy=args.dive_max_discrepancy, max_depth=args.dive_max_depth,
                         candidates=args.dive_candidates, strong_cg_seconds=args.dive_strong_cg_seconds,
                         strong_depth=args.dive_strong_depth, restarts=args.dive_restarts,
@@ -483,7 +556,7 @@ def main():
                  integer_pricing_options=dict(gamma=args.integer_pricing_gamma, beta0=args.integer_pricing_beta0,
                                               rep_seconds=args.integer_pricing_rep_seconds,
                                               rep_columns=args.integer_pricing_rep_columns),
-                 partition=args.partition)
+                 partition=args.partition, seed_realization=seed_realization)
     if partial is not None or args.directional_smoothing:
         result['stabilization_settings'] = dict(partial_pricing=partial, directional=args.directional_smoothing)
     result.update(graph_seconds=graph_seconds, plugs=plugs, smoothing=args.smoothing, seed_routes=args.seed_routes,
