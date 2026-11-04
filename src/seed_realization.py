@@ -170,7 +170,9 @@ def load_run_seeds(run_dir, scope='selected', source_csv=None):
     else:
         routes = columns
     _data, instance, _tariff = resolve_inputs(summary)
-    expected = summary['input_hashes'][str(instance)]
+    expected = next((h for k, h in summary['input_hashes'].items() if Path(k) == Path(instance)), None)
+    if expected is None:
+        raise ValueError(f'{summary_path}: no recorded hash for source instance {instance}')
     read = Path(source_csv) if source_csv else instance
     if sha(read) != expected:
         raise ValueError(f'source instance {read} does not match the recorded hash of {instance}')
