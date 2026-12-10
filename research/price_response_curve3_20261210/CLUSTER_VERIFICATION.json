@@ -1,0 +1,142 @@
+{
+  "implementation_commit": "549100fa",
+  "cluster_verification_passed": true,
+  "suite_evaluations": 19,
+  "python": "3.12.13 | packaged by Anaconda, Inc. | (main, Mar 19 2026, 20:20:58) [GCC 14.3.0]",
+  "checks": [
+    {
+      "finding": "r1",
+      "version": "old",
+      "exit_code": 1,
+      "expected": true,
+      "log_sha256": "9bfa1e570820ac6ff19030b2d69d8a785e711593da1fb55bc2817b44a2a20684"
+    },
+    {
+      "finding": "r1",
+      "version": "fixed",
+      "exit_code": 0,
+      "expected": true,
+      "log_sha256": "4a2ce0067fb7cd407b113821160b89f42be71448da36b497e3a3cce9c0a75aa1"
+    },
+    {
+      "finding": "r2",
+      "version": "old",
+      "exit_code": 1,
+      "expected": true,
+      "log_sha256": "7d5a235ac4fb34d5612760cc1b5bb170c5fc9aca97f3dd7781c5cae745c8fc75"
+    },
+    {
+      "finding": "r2",
+      "version": "fixed",
+      "exit_code": 0,
+      "expected": true,
+      "log_sha256": "3d34fb462fbccb5fbe6f43f34d22b9899c41671f99fb635d1cc683b57038747c"
+    },
+    {
+      "finding": "r3",
+      "version": "old",
+      "exit_code": 1,
+      "expected": true,
+      "log_sha256": "41c2a633fdee506349a11a03168a8b0523f628fc5e9bb65f631a54207df3c645"
+    },
+    {
+      "finding": "r3",
+      "version": "fixed",
+      "exit_code": 0,
+      "expected": true,
+      "log_sha256": "b21764057a4f9864db4b54e6076183ad9a0789d65d532ff87fc7d0b102060ed8"
+    },
+    {
+      "finding": "r4",
+      "version": "old",
+      "exit_code": 1,
+      "expected": true,
+      "log_sha256": "7962364daaf4dd7e84521cca5bc84d88b90400451660eb5d694d2609c81e9f4c"
+    },
+    {
+      "finding": "r4",
+      "version": "fixed",
+      "exit_code": 0,
+      "expected": true,
+      "log_sha256": "6a95855721c5b975529d98176742c0f934a26b9d4ecd0a64fdbdebf2715b6a84"
+    },
+    {
+      "finding": "r5",
+      "version": "old",
+      "exit_code": 1,
+      "expected": true,
+      "log_sha256": "16752aaf7d0025eef70b02ddba9f9d20be779f84d65756bbd3b6be3d62d19ddb"
+    },
+    {
+      "finding": "r5",
+      "version": "fixed",
+      "exit_code": 0,
+      "expected": true,
+      "log_sha256": "eeac8b7c187bb1413d3b56433e1ea67457d1fc8246ce272d824e46f70093c866"
+    },
+    {
+      "finding": "r6",
+      "version": "old",
+      "exit_code": 1,
+      "expected": true,
+      "log_sha256": "bc3fa2cfdc5d00fb2f92cd90c60a7ec333dba04940584a80a454577ec8db1c4b"
+    },
+    {
+      "finding": "r6",
+      "version": "fixed",
+      "exit_code": 0,
+      "expected": true,
+      "log_sha256": "1f740be931ef34e85c4aee0215006ef26e707bdfc69bee2800ec9a2c736e3954"
+    },
+    {
+      "finding": "r7",
+      "version": "old",
+      "exit_code": 1,
+      "expected": true,
+      "log_sha256": "199e90c4527b2d66a84b8272d2a30cb124598d34fc6302f0d7613d327a62d925"
+    },
+    {
+      "finding": "r7",
+      "version": "fixed",
+      "exit_code": 0,
+      "expected": true,
+      "log_sha256": "ab5d3fccf35d727d8e0304caa178e2ecfe8fb56132bdf89a8587cfcf4fba7db0"
+    },
+    {
+      "finding": "runner_controls",
+      "version": "fixed",
+      "exit_code": 0,
+      "expected": true,
+      "log_sha256": "9814bf4024e1e3dbcc5cb39893f6deffbe4df47400b63498dc92c35ff7644ca7"
+    },
+    {
+      "finding": "runner_processes",
+      "version": "fixed",
+      "exit_code": 0,
+      "expected": true,
+      "log_sha256": "e8bf194418f34d99e16bd6fdfd668270ce43490ee764c82926377d8edee94dac"
+    },
+    {
+      "finding": "validator_fail_closed",
+      "version": "fixed",
+      "exit_code": 0,
+      "expected": true,
+      "log_sha256": "649c6c5abbce01b096d38548907a9e95412f08489e76ea1cb6ee48264739e051"
+    },
+    {
+      "finding": "validator_real_replay",
+      "version": "fixed",
+      "exit_code": 0,
+      "expected": true,
+      "log_sha256": "fb0be465352b5549283f4561a3699a5bba2166242bac79c4cb783e1fa7699275"
+    },
+    {
+      "finding": "judge_physics",
+      "version": "fixed",
+      "exit_code": 0,
+      "expected": true,
+      "log_sha256": "0a79c7609ea1dd6dee87f030d2d5e75b1ba611e220d78fdbd9112782a8d57c3f"
+    }
+  ],
+  "scope": "Regression checks, actual synthetic replay, child-process checks and13 tiny physical MILPs. Not fleet or savings results."
+}
