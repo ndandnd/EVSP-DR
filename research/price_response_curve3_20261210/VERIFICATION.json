@@ -1,0 +1,195 @@
+{
+  "all_expectations_met": true,
+  "parsed_python_files": 163,
+  "checks": [
+    {
+      "finding": "r1",
+      "version": "old",
+      "exit_code": 1,
+      "expected": true,
+      "log_sha256": "2d0d76d49528a18e5e80b51361d99126d066759ae11662b3d95fa153093a1dfa",
+      "checks": [
+        "R1 runner contract on run_gen_curve2.py: 5/94 checks passed"
+      ]
+    },
+    {
+      "finding": "r1",
+      "version": "fixed",
+      "exit_code": 0,
+      "expected": true,
+      "log_sha256": "4a2ce0067fb7cd407b113821160b89f42be71448da36b497e3a3cce9c0a75aa1",
+      "checks": [
+        "R1 runner contract on run_gen_curve3.py: 94/94 checks passed"
+      ]
+    },
+    {
+      "finding": "r2",
+      "version": "old",
+      "exit_code": 1,
+      "expected": true,
+      "log_sha256": "d32e6673e60a7c01a21558f81be9cf840b75e73db1564736f941e990f6a6017b",
+      "checks": [
+        "R2 selection kind on validate_selection_curve.py: 2/12 checks passed"
+      ]
+    },
+    {
+      "finding": "r2",
+      "version": "fixed",
+      "exit_code": 0,
+      "expected": true,
+      "log_sha256": "3d34fb462fbccb5fbe6f43f34d22b9899c41671f99fb635d1cc683b57038747c",
+      "checks": [
+        "R2 selection kind on validate_selection_curve3.py: 12/12 checks passed"
+      ]
+    },
+    {
+      "finding": "r3",
+      "version": "old",
+      "exit_code": 1,
+      "expected": true,
+      "log_sha256": "41c2a633fdee506349a11a03168a8b0523f628fc5e9bb65f631a54207df3c645",
+      "checks": [
+        "R3 GIRO-window copies on solver_src_girowin_20261210: 4/12 checks passed"
+      ]
+    },
+    {
+      "finding": "r3",
+      "version": "fixed",
+      "exit_code": 0,
+      "expected": true,
+      "log_sha256": "b21764057a4f9864db4b54e6076183ad9a0789d65d532ff87fc7d0b102060ed8",
+      "checks": [
+        "R3 GIRO-window copies on solver_src_curve3_20261210: 12/12 checks passed"
+      ]
+    },
+    {
+      "finding": "r4",
+      "version": "old",
+      "exit_code": 1,
+      "expected": true,
+      "log_sha256": "7962364daaf4dd7e84521cca5bc84d88b90400451660eb5d694d2609c81e9f4c",
+      "checks": [
+        "R4 curve-off gate on test_v6_curve_off.py: 6/21 checks passed"
+      ]
+    },
+    {
+      "finding": "r4",
+      "version": "fixed",
+      "exit_code": 0,
+      "expected": true,
+      "log_sha256": "6a95855721c5b975529d98176742c0f934a26b9d4ecd0a64fdbdebf2715b6a84",
+      "checks": [
+        "R4 curve-off gate on test_v7_curve_off.py: 21/21 checks passed"
+      ]
+    },
+    {
+      "finding": "r5",
+      "version": "old",
+      "exit_code": 1,
+      "expected": true,
+      "log_sha256": "16752aaf7d0025eef70b02ddba9f9d20be779f84d65756bbd3b6be3d62d19ddb",
+      "checks": [
+        "R5 solver digest on run_gen_curve2.py: 1/15 checks passed"
+      ]
+    },
+    {
+      "finding": "r5",
+      "version": "fixed",
+      "exit_code": 0,
+      "expected": true,
+      "log_sha256": "a91eb76a83468ff5e085f69ae4701e1990c5205e2a95b68fbe19a6b41688f1f5",
+      "checks": [
+        "R5 solver digest on run_gen_curve3.py: 15/15 checks passed"
+      ]
+    },
+    {
+      "finding": "r6",
+      "version": "old",
+      "exit_code": 1,
+      "expected": true,
+      "log_sha256": "bc3fa2cfdc5d00fb2f92cd90c60a7ec333dba04940584a80a454577ec8db1c4b",
+      "checks": [
+        "R6 canonical schedule on evaluate_blocks_v6.py + validate_selection_curve.py: 5/22 checks passed"
+      ]
+    },
+    {
+      "finding": "r6",
+      "version": "fixed",
+      "exit_code": 0,
+      "expected": true,
+      "log_sha256": "1f740be931ef34e85c4aee0215006ef26e707bdfc69bee2800ec9a2c736e3954",
+      "checks": [
+        "R6 canonical schedule on evaluate_blocks_v7.py + validate_selection_curve3.py: 28/28 checks passed"
+      ]
+    },
+    {
+      "finding": "r7",
+      "version": "old",
+      "exit_code": 1,
+      "expected": true,
+      "log_sha256": "199e90c4527b2d66a84b8272d2a30cb124598d34fc6302f0d7613d327a62d925",
+      "checks": [
+        "R7 resume guard on run_gen_curve2.py: 0/18 checks passed"
+      ]
+    },
+    {
+      "finding": "r7",
+      "version": "fixed",
+      "exit_code": 0,
+      "expected": true,
+      "log_sha256": "ab5d3fccf35d727d8e0304caa178e2ecfe8fb56132bdf89a8587cfcf4fba7db0",
+      "checks": [
+        "R7 resume guard on run_gen_curve3.py: 18/18 checks passed"
+      ]
+    },
+    {
+      "finding": "runner_controls",
+      "version": "fixed",
+      "exit_code": 0,
+      "expected": true,
+      "log_sha256": "9814bf4024e1e3dbcc5cb39893f6deffbe4df47400b63498dc92c35ff7644ca7",
+      "checks": [
+        "runner matched controls: 15/15 checks passed"
+      ]
+    },
+    {
+      "finding": "runner_processes",
+      "version": "fixed",
+      "exit_code": 0,
+      "expected": true,
+      "log_sha256": "e8bf194418f34d99e16bd6fdfd668270ce43490ee764c82926377d8edee94dac",
+      "checks": [
+        "runner child processes: 22/22 checks passed"
+      ]
+    },
+    {
+      "finding": "validator_fail_closed",
+      "version": "fixed",
+      "exit_code": 0,
+      "expected": true,
+      "log_sha256": "649c6c5abbce01b096d38548907a9e95412f08489e76ea1cb6ee48264739e051",
+      "checks": [
+        "fail-closed validator on validate_selection_curve3.py: 18/18 checks passed"
+      ]
+    },
+    {
+      "finding": "validator_real_replay",
+      "version": "fixed",
+      "exit_code": 0,
+      "expected": true,
+      "log_sha256": "fb0be465352b5549283f4561a3699a5bba2166242bac79c4cb783e1fa7699275",
+      "checks": [
+        "actual curve3 validator replay: 21/21 checks passed"
+      ]
+    },
+    {
+      "finding": "judge_physics",
+      "version": "fixed",
+      "exit_code": 0,
+      "expected": true,
+      "log_sha256": "0310905af1f96da801e7c3d686dec73972f457cb0de4564aaca68444559e76f9",
+      "checks": []
+    }
+  ],
+  "scope": "Synthetic regression and small physical-model checks, not research outcome validation."
+}
