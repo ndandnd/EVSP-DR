@@ -1,0 +1,32 @@
+{
+  "files_sha256": {
+    "FILE_CANDIDATES.txt": "5d3e6365d72a8777684824ad77dd255891d8d2519b571977d5ab5733e2233c82",
+    "PRIVACY.md": "242eae30f2f5d086239b6f89d6615866389dcdb2cc95b097472f847c2ce76f4a",
+    "README.md": "5f9a11f1b7f980844dbd5b585ba31b0a54dac7340fd83346069861aea73472cd",
+    "code/audit_fig15.py": "c0a96202735af2e154ca09799217aec74e4f59ad9c918b2928fc856e1b9bd560",
+    "code/compute_value_flexibility.py": "1b880c971b42825c37b1bd2fa70cc82d01469d064ca6daea675bfc78a5f8b48e",
+    "data/audit_summary.json": "a67b26d1c8523925f9a70b4dc9968b58e1c4b46f332a5c5ff6c593b39b2ddb6e",
+    "data/case_stability_summary.csv": "58f4ed77402812b679ad850f0ca6ece2aecfb9da4b133394a2e7f9b16f443f6f",
+    "data/case_switch_sensitivity.csv": "0dc64a942a0efaac50fc9f3599bd747cc6e8979c778dd475fd56371dbbe631db",
+    "data/interpolation_midpoint_summary.json": "02267856f964c2f9911dee927ee6ef18e45b7b3ae6703de221efe22eaddd9d77",
+    "data/median_sensitivity.csv": "5f7f70662712f4a9265146dc431f0c9d504e38079c8978864f9351ee8ff1fe84",
+    "data/observed_frontier_budget_table.json": "ab6320a84f59005ebbc79df22856100854235a474e4e7da1894f6d8f706b31cf",
+    "data/tie_pilot_summary.json": "1d389c7abc7ad0395491946378be9c46a3d0fd09751de1a1cec66995efa33cd3",
+    "data/value_flexibility_summary.json": "0c5afd923832a1a0b56f2e8665bc7250120b146810d74c355d28f98d9349e2fd",
+    "figures/fig15_build_level_sensitivity.pdf": "d5174d660e2d97c3bdc7c718fbc4cc06a0d25806c7dd6e2e6b9cbedb66f28b90",
+    "figures/fig15_build_level_sensitivity.png": "7b67e8f3771ca7f21a94e9ee35bae48d9471ddcfb8409ab606f6ca5b57e45449",
+    "figures/fig15_build_level_sensitivity_caption.md": "90da634c98bb9809d86d92b196f1f8955ff49805b0b13f6d5e8acdb51355bf68",
+    "figures/observed_frontier.pdf": "9f2946a0d4fe9cad7441dc50de603addcf11e254d93675dcf6007f363ae7542c",
+    "figures/observed_frontier.png": "d382efbc14a7ca0a78132ec6bd8827fd8d7818158c8d28a4b1d02358f7a6f8cb",
+    "figures/observed_frontier_caption.md": "e4bb068b11c36d354adee41632d46b6c00237c4c9fb13dad1107ea07de546d42",
+    "figures/value_flexibility_historical.pdf": "8a2f97ad29f626ab1250ec56ca2e1ed62b3105c53473afe7c4736509792c5a60",
+    "figures/value_flexibility_historical.png": "a9dc503afe3487284e130447cb05ec6f73795387d9d5d3eca567e445bf959523",
+    "figures/value_flexibility_historical_caption.md": "ed40b6631288ad5357f83cedbc916e456808af303c95b051629bdc93858b4a84",
+    "privacy_check.json": "aeaadddf6d6e88fd7c3253051399ed724cdad44e505854186f5e19dd30ea9cf8",
+    "requirements.txt": "be962eeeecd348b8916cfba280d12d5aea2fe8fd2b01df6f4a2aa8af748d6c46",
+    "tests/test_audit_fig15.py": "947c67dd914bef3fb055888cd3a77180df51bc424c4f828ffd35c70af86c7cae",
+    "tests/test_value_flexibility.py": "e5eacf35769c744661848fc69b829dae96cb3d45b16e6791f3d6a2a95b6450ea"
+  },
+  "note": "Checksums identify release-candidate files only; this manifest excludes itself.",
+  "schema": "public-package-files-v1"
+}

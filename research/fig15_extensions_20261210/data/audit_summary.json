@@ -1,0 +1,430 @@
+{
+  "build_levels": [
+    0,
+    5,
+    10,
+    15,
+    20,
+    25,
+    35,
+    50,
+    75,
+    100,
+    200
+  ],
+  "changed_switches": [
+    {
+      "baseline_changed": 1,
+      "case": "Case 01",
+      "full_switch_hi": 10,
+      "full_switch_lo": 5,
+      "omitted_build": 15,
+      "reduced_switch_hi": "",
+      "reduced_switch_lo": "",
+      "removed_candidates": 6,
+      "removed_selected_candidates": 1,
+      "switch_unchanged": 0
+    },
+    {
+      "baseline_changed": 1,
+      "case": "Case 03",
+      "full_switch_hi": 15,
+      "full_switch_lo": 10,
+      "omitted_build": 5,
+      "reduced_switch_hi": 10,
+      "reduced_switch_lo": 5,
+      "removed_candidates": 1,
+      "removed_selected_candidates": 1,
+      "switch_unchanged": 0
+    },
+    {
+      "baseline_changed": 0,
+      "case": "Case 03",
+      "full_switch_hi": 15,
+      "full_switch_lo": 10,
+      "omitted_build": 20,
+      "reduced_switch_hi": 20,
+      "reduced_switch_lo": 15,
+      "removed_candidates": 4,
+      "removed_selected_candidates": 1,
+      "switch_unchanged": 0
+    },
+    {
+      "baseline_changed": 0,
+      "case": "Case 04",
+      "full_switch_hi": 35,
+      "full_switch_lo": 30,
+      "omitted_build": 50,
+      "reduced_switch_hi": 40,
+      "reduced_switch_lo": 35,
+      "removed_candidates": 1,
+      "removed_selected_candidates": 1,
+      "switch_unchanged": 0
+    },
+    {
+      "baseline_changed": 0,
+      "case": "Case 05",
+      "full_switch_hi": 2,
+      "full_switch_lo": 0,
+      "omitted_build": 20,
+      "reduced_switch_hi": 5,
+      "reduced_switch_lo": 2,
+      "removed_candidates": 4,
+      "removed_selected_candidates": 1,
+      "switch_unchanged": 0
+    },
+    {
+      "baseline_changed": 0,
+      "case": "Case 08",
+      "full_switch_hi": 15,
+      "full_switch_lo": 10,
+      "omitted_build": 100,
+      "reduced_switch_hi": 20,
+      "reduced_switch_lo": 15,
+      "removed_candidates": 1,
+      "removed_selected_candidates": 1,
+      "switch_unchanged": 0
+    }
+  ],
+  "complete_cells": 3765,
+  "complete_plans": 251,
+  "deletions": 99,
+  "deletions_changed_baseline": 6,
+  "deletions_same_switch": 93,
+  "duplicate_native_cell_count": 6,
+  "instance_stability": [
+    {
+      "case": "Case 01",
+      "full_extra_km100": 0.6999999999999744,
+      "full_retention100_pct": 0.0,
+      "full_switch_hi": 10,
+      "full_switch_lo": 5,
+      "max_bill_regret100_pct": 3.027578188152802e-10,
+      "max_extra_km100": 0.7000000000000028,
+      "max_retention100_pct": 0.0,
+      "min_extra_km100": 0.0,
+      "min_retention100_pct": 0.0,
+      "total_deletions": 11,
+      "unchanged_switch_deletions": 10
+    },
+    {
+      "case": "Case 02",
+      "full_extra_km100": 41.3,
+      "full_retention100_pct": 47.19747810823175,
+      "full_switch_hi": 2,
+      "full_switch_lo": 0,
+      "max_bill_regret100_pct": 1.1746787457913133,
+      "max_extra_km100": 41.3,
+      "max_retention100_pct": 50.62440661166634,
+      "min_extra_km100": 38.29999999999998,
+      "min_retention100_pct": 39.340149818928495,
+      "total_deletions": 11,
+      "unchanged_switch_deletions": 11
+    },
+    {
+      "case": "Case 03",
+      "full_extra_km100": 78.89999999999998,
+      "full_retention100_pct": 43.150244832077234,
+      "full_switch_hi": 15,
+      "full_switch_lo": 10,
+      "max_bill_regret100_pct": 1.9029222642075183e-11,
+      "max_extra_km100": 78.9,
+      "max_retention100_pct": 43.15024483209151,
+      "min_extra_km100": 78.89999999999998,
+      "min_retention100_pct": 38.69881405868418,
+      "total_deletions": 11,
+      "unchanged_switch_deletions": 9
+    },
+    {
+      "case": "Case 04",
+      "full_extra_km100": 60.300000000000026,
+      "full_retention100_pct": 18.387177327252296,
+      "full_switch_hi": 35,
+      "full_switch_lo": 30,
+      "max_bill_regret100_pct": 2.904642497949572,
+      "max_extra_km100": 60.300000000000026,
+      "max_retention100_pct": 38.07335573549312,
+      "min_extra_km100": 44.70000000000003,
+      "min_retention100_pct": 18.387177327252296,
+      "total_deletions": 11,
+      "unchanged_switch_deletions": 10
+    },
+    {
+      "case": "Case 05",
+      "full_extra_km100": 17.50000000000003,
+      "full_retention100_pct": 13.159058510990077,
+      "full_switch_hi": 2,
+      "full_switch_lo": 0,
+      "max_bill_regret100_pct": 2.5340778703695666,
+      "max_extra_km100": 17.50000000000003,
+      "max_retention100_pct": 18.6072806282589,
+      "min_extra_km100": 13.500000000000028,
+      "min_retention100_pct": 13.159058510990077,
+      "total_deletions": 11,
+      "unchanged_switch_deletions": 10
+    },
+    {
+      "case": "Case 06",
+      "full_extra_km100": 8.699999999999989,
+      "full_retention100_pct": 97.47907630888096,
+      "full_switch_hi": 50,
+      "full_switch_lo": 40,
+      "max_bill_regret100_pct": 9.725553695716371e-12,
+      "max_extra_km100": 8.699999999999989,
+      "max_retention100_pct": 97.47907630888096,
+      "min_extra_km100": 8.699999999999989,
+      "min_retention100_pct": 97.47907630886601,
+      "total_deletions": 11,
+      "unchanged_switch_deletions": 11
+    },
+    {
+      "case": "Case 07",
+      "full_extra_km100": 54.90000000000006,
+      "full_retention100_pct": 17.85323959124087,
+      "full_switch_hi": 10,
+      "full_switch_lo": 5,
+      "max_bill_regret100_pct": 2.540563258718076,
+      "max_extra_km100": 79.10000000000005,
+      "max_retention100_pct": 17.85323959124087,
+      "min_extra_km100": 54.90000000000006,
+      "min_retention100_pct": 14.550425057828948,
+      "total_deletions": 11,
+      "unchanged_switch_deletions": 11
+    },
+    {
+      "case": "Case 08",
+      "full_extra_km100": 21.62400000000001,
+      "full_retention100_pct": 79.60318633328829,
+      "full_switch_hi": 15,
+      "full_switch_lo": 10,
+      "max_bill_regret100_pct": 0.3789125535496263,
+      "max_extra_km100": 22.561999999999998,
+      "max_retention100_pct": 80.21959496069731,
+      "min_extra_km100": 21.62400000000001,
+      "min_retention100_pct": 79.60318633328829,
+      "total_deletions": 11,
+      "unchanged_switch_deletions": 10
+    },
+    {
+      "case": "Case 09",
+      "full_extra_km100": 62.599999999999966,
+      "full_retention100_pct": 75.79845967111531,
+      "full_switch_hi": 50,
+      "full_switch_lo": 40,
+      "max_bill_regret100_pct": 1.4632739464559563e-11,
+      "max_extra_km100": 62.599999999999966,
+      "max_retention100_pct": 75.79845967111856,
+      "min_extra_km100": 62.599999999999966,
+      "min_retention100_pct": 75.79845967111531,
+      "total_deletions": 11,
+      "unchanged_switch_deletions": 11
+    }
+  ],
+  "instances": [
+    "Case 01",
+    "Case 02",
+    "Case 03",
+    "Case 04",
+    "Case 05",
+    "Case 06",
+    "Case 07",
+    "Case 08",
+    "Case 09"
+  ],
+  "key_levels": [
+    {
+      "anchored_extra_empty_km": {
+        "deletion_median_max": 11.400000000000006,
+        "deletion_median_min": 4.700000000000017,
+        "full_median": 4.700000000000017,
+        "instance_max": 72.80000000000004,
+        "instance_min": 0.0
+      },
+      "anchored_retention_pct": {
+        "deletion_median_max": 60.919381117041816,
+        "deletion_median_min": 60.91938111659565,
+        "full_median": 60.919381117041816,
+        "instance_max": 99.99999999999247,
+        "instance_min": 0.0
+      },
+      "deletion_retention_instances": [
+        8,
+        9
+      ],
+      "energy_weighted_retention_pct": 70.92491420719682,
+      "extra_empty_km": {
+        "deletion_median_max": 11.400000000000006,
+        "deletion_median_min": 4.700000000000017,
+        "full_median": 4.700000000000017,
+        "instance_max": 72.80000000000004,
+        "instance_min": 0.0
+      },
+      "level_pct": 25,
+      "retention_pct": {
+        "deletion_median_max": 70.8698877981584,
+        "deletion_median_min": 50.77766177517098,
+        "full_median": 60.919381117041816,
+        "instance_max": 99.99999999999247,
+        "instance_min": 0.0
+      }
+    },
+    {
+      "anchored_extra_empty_km": {
+        "deletion_median_max": 27.10000000000001,
+        "deletion_median_min": 22.561999999999998,
+        "full_median": 27.10000000000001,
+        "instance_max": 72.80000000000004,
+        "instance_min": 0.6999999999999744
+      },
+      "anchored_retention_pct": {
+        "deletion_median_max": 49.85149358376207,
+        "deletion_median_min": 44.7328888403204,
+        "full_median": 47.197478108203015,
+        "instance_max": 97.47907630886868,
+        "instance_min": 0.0
+      },
+      "deletion_retention_instances": [
+        8,
+        9
+      ],
+      "energy_weighted_retention_pct": 61.11781405900665,
+      "extra_empty_km": {
+        "deletion_median_max": 27.10000000000001,
+        "deletion_median_min": 22.561999999999998,
+        "full_median": 27.10000000000001,
+        "instance_max": 72.80000000000004,
+        "instance_min": 0.6999999999999744
+      },
+      "level_pct": 50,
+      "retention_pct": {
+        "deletion_median_max": 49.85149358376207,
+        "deletion_median_min": 44.7328888403204,
+        "full_median": 47.197478108203015,
+        "instance_max": 97.47907630886868,
+        "instance_min": 0.0
+      }
+    },
+    {
+      "anchored_extra_empty_km": {
+        "deletion_median_max": 41.3,
+        "deletion_median_min": 38.29999999999998,
+        "full_median": 41.3,
+        "instance_max": 78.89999999999998,
+        "instance_min": 0.6999999999999744
+      },
+      "anchored_retention_pct": {
+        "deletion_median_max": 43.15024483209151,
+        "deletion_median_min": 43.150244832077234,
+        "full_median": 43.150244832077234,
+        "instance_max": 97.47907630888096,
+        "instance_min": 0.0
+      },
+      "deletion_retention_instances": [
+        8,
+        9
+      ],
+      "energy_weighted_retention_pct": 58.9052147934901,
+      "extra_empty_km": {
+        "deletion_median_max": 41.3,
+        "deletion_median_min": 38.29999999999998,
+        "full_median": 41.3,
+        "instance_max": 78.89999999999998,
+        "instance_min": 0.6999999999999744
+      },
+      "level_pct": 100,
+      "retention_pct": {
+        "deletion_median_max": 45.17386147015449,
+        "deletion_median_min": 38.69881405868418,
+        "full_median": 43.150244832077234,
+        "instance_max": 97.47907630888096,
+        "instance_min": 0.0
+      }
+    },
+    {
+      "anchored_extra_empty_km": {
+        "deletion_median_max": 60.300000000000026,
+        "deletion_median_min": 43.099999999999994,
+        "full_median": 54.90000000000006,
+        "instance_max": 78.89999999999998,
+        "instance_min": 0.6999999999999744
+      },
+      "anchored_retention_pct": {
+        "deletion_median_max": 43.15024483209152,
+        "deletion_median_min": 43.150244832067294,
+        "full_median": 43.150244832067294,
+        "instance_max": 97.47907630887448,
+        "instance_min": 0.0
+      },
+      "deletion_retention_instances": [
+        8,
+        9
+      ],
+      "energy_weighted_retention_pct": 58.20445402610698,
+      "extra_empty_km": {
+        "deletion_median_max": 60.300000000000026,
+        "deletion_median_min": 43.099999999999994,
+        "full_median": 54.90000000000006,
+        "instance_max": 78.89999999999998,
+        "instance_min": 0.6999999999999744
+      },
+      "level_pct": 200,
+      "retention_pct": {
+        "deletion_median_max": 45.046644129968726,
+        "deletion_median_min": 38.69881405867527,
+        "full_median": 43.150244832067294,
+        "instance_max": 97.47907630887448,
+        "instance_min": 0.0
+      }
+    }
+  ],
+  "levels": [
+    0,
+    2,
+    5,
+    10,
+    15,
+    20,
+    25,
+    30,
+    35,
+    40,
+    50,
+    75,
+    100,
+    150,
+    200
+  ],
+  "limitations": [
+    "One run per generation level; deletions are not independent repeats or confidence intervals.",
+    "No new routing or charging solve, no global optimality or infeasibility certificate.",
+    "Native schedules at tied/near-tied charging costs are not uniquely identified.",
+    "Historical constant-terminal240/PARX60 experiment; these are not new curve results."
+  ],
+  "max_deletion_bill_regret_case": {
+    "case": "Case 04",
+    "level_pct": 200,
+    "removed_build": 200,
+    "removed_pool_regret_pct": 7.751275348837283,
+    "removed_pool_regret_usd": 10.844147386584979
+  },
+  "max_deletion_bill_regret_pct": 7.751275348837283,
+  "max_full_policy_regret_usd": 9.920299817167688e-06,
+  "max_pointwise_exposure_change_kwh": 0.0001,
+  "max_pointwise_extra_distance_change_km": 2.842170943040401e-14,
+  "method": "Delete one recorded generation price level; retain multiply sourced plans and GIRO; recompute flat baseline and incumbent policy. Anchored metrics additionally retain the full-pool baseline denominator. Pointwise selection uses lowest stored bill at positive prices, not a claim of exact global or tie-free optimality.",
+  "multi_origin_plan_count": 4,
+  "nontrivial_deletions": 88,
+  "nontrivial_deletions_same_switch": 82,
+  "output_sha256": {
+    "case_stability_summary.csv": "58f4ed77402812b679ad850f0ca6ece2aecfb9da4b133394a2e7f9b16f443f6f",
+    "case_switch_sensitivity.csv": "0dc64a942a0efaac50fc9f3599bd747cc6e8979c778dd475fd56371dbbe631db",
+    "median_sensitivity.csv": "5f7f70662712f4a9265146dc431f0c9d504e38079c8978864f9351ee8ff1fe84"
+  },
+  "pointwise_policy_changed_cells": 30,
+  "recorded_build_runs": 99,
+  "schema": "figure15-local-sensitivity-v1",
+  "selected_plan_deletions": 24,
+  "selected_plan_deletions_same_switch": 18,
+  "source_code_sha256": "c0a96202735af2e154ca09799217aec74e4f59ad9c918b2928fc856e1b9bd560",
+  "status": "verified"
+}

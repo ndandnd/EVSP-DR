@@ -1,0 +1,25 @@
+{
+  "absolute_machine_paths_included": false,
+  "commit_or_push_performed": false,
+  "credentials_found": false,
+  "default_tests": {
+    "passed": 7,
+    "skipped_private_integration": 2
+  },
+  "findings": [],
+  "git_staging_performed": false,
+  "native_receipts_or_logs_included": false,
+  "new_optimization_calls": 0,
+  "pdf_text_and_metadata_checked": 3,
+  "png_metadata_checked": 3,
+  "private_case_tokens_checked": 9,
+  "private_identifiers_included": false,
+  "private_input_hash_tokens_checked": 258,
+  "private_input_hashes_included": false,
+  "private_integration_enabled_tests": {
+    "failed": 0,
+    "passed": 9
+  },
+  "private_plan_tokens_checked": 242,
+  "status": "passed"
+}

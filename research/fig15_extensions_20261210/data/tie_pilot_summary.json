@@ -1,0 +1,17 @@
+{
+  "scope": "Previously completed local pilot; fixed-sequence MILP scalar intervals only",
+  "cases": 2,
+  "primary_cells": 6,
+  "accepted_optimal_primary_cells": 6,
+  "secondary_scalar_optimizations": 12,
+  "secondary_native_optimal_flags": 12,
+  "primary_bill_slack_usd": 0.0001,
+  "max_absolute_primary_cost_difference_usd": 5.820766091346741e-11,
+  "secondary_schedule_replay": false,
+  "whole_routing_pool_envelope": false,
+  "by_surcharge": [
+    {"surcharge_percent": 2, "cells": 2, "minimum_interval_width_kwh": 0.0504031542204757, "maximum_interval_width_kwh": 0.0504032191360011},
+    {"surcharge_percent": 100, "cells": 4, "minimum_interval_width_kwh": 0.001008062946254995, "maximum_interval_width_kwh": 0.0010080744096114813}
+  ],
+  "caveat": "Secondary extrema have native solver optimality flags but no independently replayed secondary schedule witnesses. These six cells do not establish a nine-case or whole-pool exposure envelope. No new optimization was run to prepare this package."
+}

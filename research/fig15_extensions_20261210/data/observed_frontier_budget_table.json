@@ -1,0 +1,222 @@
+[
+  {
+    "arm": "Fixed trip plan",
+    "attaining_extra_km": 0.0,
+    "avoidance_kwh": 0.0,
+    "case": "Case A",
+    "distance_budget_km": 0.0,
+    "feasible": true,
+    "minimum_exposure_kwh": 937.3699751191534,
+    "reference_exposure_at_plus2_kwh": 937.3699751191534,
+    "reference_flat_deadhead_km": 83.10000000000001
+  },
+  {
+    "arm": "Fixed trip plan",
+    "attaining_extra_km": 1.7999999999999972,
+    "avoidance_kwh": 78.40000000399664,
+    "case": "Case A",
+    "distance_budget_km": 10.0,
+    "feasible": true,
+    "minimum_exposure_kwh": 858.9699751151568,
+    "reference_exposure_at_plus2_kwh": 937.3699751191534,
+    "reference_flat_deadhead_km": 83.10000000000001
+  },
+  {
+    "arm": "Fixed trip plan",
+    "attaining_extra_km": 14.200000000000003,
+    "avoidance_kwh": 105.69300085944428,
+    "case": "Case A",
+    "distance_budget_km": 25.0,
+    "feasible": true,
+    "minimum_exposure_kwh": 831.6769742597091,
+    "reference_exposure_at_plus2_kwh": 937.3699751191534,
+    "reference_flat_deadhead_km": 83.10000000000001
+  },
+  {
+    "arm": "Fixed trip plan",
+    "attaining_extra_km": 14.200000000000003,
+    "avoidance_kwh": 105.69300085944428,
+    "case": "Case A",
+    "distance_budget_km": 50.0,
+    "feasible": true,
+    "minimum_exposure_kwh": 831.6769742597091,
+    "reference_exposure_at_plus2_kwh": 937.3699751191534,
+    "reference_flat_deadhead_km": 83.10000000000001
+  },
+  {
+    "arm": "Fixed trip plan",
+    "attaining_extra_km": 14.200000000000003,
+    "avoidance_kwh": 105.69300085944428,
+    "case": "Case A",
+    "distance_budget_km": 100.0,
+    "feasible": true,
+    "minimum_exposure_kwh": 831.6769742597091,
+    "reference_exposure_at_plus2_kwh": 937.3699751191534,
+    "reference_flat_deadhead_km": 83.10000000000001
+  },
+  {
+    "arm": "All saved trip plans",
+    "attaining_extra_km": 0.0,
+    "avoidance_kwh": 0.0,
+    "case": "Case A",
+    "distance_budget_km": 0.0,
+    "feasible": true,
+    "minimum_exposure_kwh": 937.3699751191534,
+    "reference_exposure_at_plus2_kwh": 937.3699751191534,
+    "reference_flat_deadhead_km": 83.10000000000001
+  },
+  {
+    "arm": "All saved trip plans",
+    "attaining_extra_km": 1.9999999999999858,
+    "avoidance_kwh": 257.2119890004225,
+    "case": "Case A",
+    "distance_budget_km": 10.0,
+    "feasible": true,
+    "minimum_exposure_kwh": 680.157986118731,
+    "reference_exposure_at_plus2_kwh": 937.3699751191534,
+    "reference_flat_deadhead_km": 83.10000000000001
+  },
+  {
+    "arm": "All saved trip plans",
+    "attaining_extra_km": 14.200000000000003,
+    "avoidance_kwh": 370.7299875034872,
+    "case": "Case A",
+    "distance_budget_km": 25.0,
+    "feasible": true,
+    "minimum_exposure_kwh": 566.6399876156662,
+    "reference_exposure_at_plus2_kwh": 937.3699751191534,
+    "reference_flat_deadhead_km": 83.10000000000001
+  },
+  {
+    "arm": "All saved trip plans",
+    "attaining_extra_km": 43.099999999999994,
+    "avoidance_kwh": 497.3399806191536,
+    "case": "Case A",
+    "distance_budget_km": 50.0,
+    "feasible": true,
+    "minimum_exposure_kwh": 440.0299944999998,
+    "reference_exposure_at_plus2_kwh": 937.3699751191534,
+    "reference_flat_deadhead_km": 83.10000000000001
+  },
+  {
+    "arm": "All saved trip plans",
+    "attaining_extra_km": 56.09999999999998,
+    "avoidance_kwh": 497.3399806194233,
+    "case": "Case A",
+    "distance_budget_km": 100.0,
+    "feasible": true,
+    "minimum_exposure_kwh": 440.02999449973015,
+    "reference_exposure_at_plus2_kwh": 937.3699751191534,
+    "reference_flat_deadhead_km": 83.10000000000001
+  },
+  {
+    "arm": "Fixed trip plan",
+    "attaining_extra_km": 0.0,
+    "avoidance_kwh": 6.14363671047613e-10,
+    "case": "Case B",
+    "distance_budget_km": 0.0,
+    "feasible": true,
+    "minimum_exposure_kwh": 356.8899939993851,
+    "reference_exposure_at_plus2_kwh": 356.8899939999995,
+    "reference_flat_deadhead_km": 119.50000000000001
+  },
+  {
+    "arm": "Fixed trip plan",
+    "attaining_extra_km": 1.5,
+    "avoidance_kwh": 3.8599995002172136,
+    "case": "Case B",
+    "distance_budget_km": 10.0,
+    "feasible": true,
+    "minimum_exposure_kwh": 353.0299944997823,
+    "reference_exposure_at_plus2_kwh": 356.8899939999995,
+    "reference_flat_deadhead_km": 119.50000000000001
+  },
+  {
+    "arm": "Fixed trip plan",
+    "attaining_extra_km": 1.5,
+    "avoidance_kwh": 3.8599995002172136,
+    "case": "Case B",
+    "distance_budget_km": 25.0,
+    "feasible": true,
+    "minimum_exposure_kwh": 353.0299944997823,
+    "reference_exposure_at_plus2_kwh": 356.8899939999995,
+    "reference_flat_deadhead_km": 119.50000000000001
+  },
+  {
+    "arm": "Fixed trip plan",
+    "attaining_extra_km": 1.5,
+    "avoidance_kwh": 3.8599995002172136,
+    "case": "Case B",
+    "distance_budget_km": 50.0,
+    "feasible": true,
+    "minimum_exposure_kwh": 353.0299944997823,
+    "reference_exposure_at_plus2_kwh": 356.8899939999995,
+    "reference_flat_deadhead_km": 119.50000000000001
+  },
+  {
+    "arm": "Fixed trip plan",
+    "attaining_extra_km": 1.5,
+    "avoidance_kwh": 3.8599995002172136,
+    "case": "Case B",
+    "distance_budget_km": 100.0,
+    "feasible": true,
+    "minimum_exposure_kwh": 353.0299944997823,
+    "reference_exposure_at_plus2_kwh": 356.8899939999995,
+    "reference_flat_deadhead_km": 119.50000000000001
+  },
+  {
+    "arm": "All saved trip plans",
+    "attaining_extra_km": 0.0,
+    "avoidance_kwh": 6.14363671047613e-10,
+    "case": "Case B",
+    "distance_budget_km": 0.0,
+    "feasible": true,
+    "minimum_exposure_kwh": 356.8899939993851,
+    "reference_exposure_at_plus2_kwh": 356.8899939999995,
+    "reference_flat_deadhead_km": 119.50000000000001
+  },
+  {
+    "arm": "All saved trip plans",
+    "attaining_extra_km": 9.300000000002697,
+    "avoidance_kwh": 45.58999900011429,
+    "case": "Case B",
+    "distance_budget_km": 10.0,
+    "feasible": true,
+    "minimum_exposure_kwh": 311.2999949998852,
+    "reference_exposure_at_plus2_kwh": 356.8899939999995,
+    "reference_flat_deadhead_km": 119.50000000000001
+  },
+  {
+    "arm": "All saved trip plans",
+    "attaining_extra_km": 10.899999999999963,
+    "avoidance_kwh": 45.58999900014959,
+    "case": "Case B",
+    "distance_budget_km": 25.0,
+    "feasible": true,
+    "minimum_exposure_kwh": 311.2999949998499,
+    "reference_exposure_at_plus2_kwh": 356.8899939999995,
+    "reference_flat_deadhead_km": 119.50000000000001
+  },
+  {
+    "arm": "All saved trip plans",
+    "attaining_extra_km": 44.70000000000003,
+    "avoidance_kwh": 221.00999699999966,
+    "case": "Case B",
+    "distance_budget_km": 50.0,
+    "feasible": true,
+    "minimum_exposure_kwh": 135.87999699999983,
+    "reference_exposure_at_plus2_kwh": 356.8899939999995,
+    "reference_flat_deadhead_km": 119.50000000000001
+  },
+  {
+    "arm": "All saved trip plans",
+    "attaining_extra_km": 60.300000000000026,
+    "avoidance_kwh": 291.26799794029785,
+    "case": "Case B",
+    "distance_budget_km": 100.0,
+    "feasible": true,
+    "minimum_exposure_kwh": 65.62199605970162,
+    "reference_exposure_at_plus2_kwh": 356.8899939999995,
+    "reference_flat_deadhead_km": 119.50000000000001
+  }
+]

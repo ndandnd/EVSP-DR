@@ -1,0 +1,114 @@
+[
+  {
+    "cases": 9,
+    "left_pct": 0,
+    "max_value_bound_width_usd": 0.1274680391806271,
+    "median_value_bound_width_usd": 1.999976461775077e-06,
+    "midpoint_pct": 1.0,
+    "right_pct": 2
+  },
+  {
+    "cases": 9,
+    "left_pct": 2,
+    "max_value_bound_width_usd": 0.01587550418727801,
+    "median_value_bound_width_usd": 1.999965036247886e-06,
+    "midpoint_pct": 3.5,
+    "right_pct": 5
+  },
+  {
+    "cases": 9,
+    "left_pct": 5,
+    "max_value_bound_width_usd": 0.07130200441142165,
+    "median_value_bound_width_usd": 3.5037511736391025e-06,
+    "midpoint_pct": 7.5,
+    "right_pct": 10
+  },
+  {
+    "cases": 9,
+    "left_pct": 10,
+    "max_value_bound_width_usd": 0.07096718916662326,
+    "median_value_bound_width_usd": 3.999774875751427e-06,
+    "midpoint_pct": 12.5,
+    "right_pct": 15
+  },
+  {
+    "cases": 9,
+    "left_pct": 15,
+    "max_value_bound_width_usd": 0.12064609035280682,
+    "median_value_bound_width_usd": 3.999740954441222e-06,
+    "midpoint_pct": 17.5,
+    "right_pct": 20
+  },
+  {
+    "cases": 9,
+    "left_pct": 20,
+    "max_value_bound_width_usd": 0.6058432025252216,
+    "median_value_bound_width_usd": 3.9991931544136605e-06,
+    "midpoint_pct": 22.5,
+    "right_pct": 25
+  },
+  {
+    "cases": 9,
+    "left_pct": 25,
+    "max_value_bound_width_usd": 0.007453868511646533,
+    "median_value_bound_width_usd": 3.99980143583889e-06,
+    "midpoint_pct": 27.5,
+    "right_pct": 30
+  },
+  {
+    "cases": 9,
+    "left_pct": 30,
+    "max_value_bound_width_usd": 0.09533027569611363,
+    "median_value_bound_width_usd": 3.9998385830131156e-06,
+    "midpoint_pct": 32.5,
+    "right_pct": 35
+  },
+  {
+    "cases": 9,
+    "left_pct": 35,
+    "max_value_bound_width_usd": 1.1524907336024626e-05,
+    "median_value_bound_width_usd": 3.999799730536324e-06,
+    "midpoint_pct": 37.5,
+    "right_pct": 40
+  },
+  {
+    "cases": 9,
+    "left_pct": 40,
+    "max_value_bound_width_usd": 0.35684923537746727,
+    "median_value_bound_width_usd": 0.019854454797780363,
+    "midpoint_pct": 45.0,
+    "right_pct": 50
+  },
+  {
+    "cases": 9,
+    "left_pct": 50,
+    "max_value_bound_width_usd": 0.5085776894952119,
+    "median_value_bound_width_usd": 1.5128757240745472e-05,
+    "midpoint_pct": 62.5,
+    "right_pct": 75
+  },
+  {
+    "cases": 9,
+    "left_pct": 75,
+    "max_value_bound_width_usd": 0.10070436800523908,
+    "median_value_bound_width_usd": 4.732143366936725e-06,
+    "midpoint_pct": 87.5,
+    "right_pct": 100
+  },
+  {
+    "cases": 9,
+    "left_pct": 100,
+    "max_value_bound_width_usd": 0.04960400013968069,
+    "median_value_bound_width_usd": 5.239627228093013e-06,
+    "midpoint_pct": 125.0,
+    "right_pct": 150
+  },
+  {
+    "cases": 9,
+    "left_pct": 150,
+    "max_value_bound_width_usd": 0.09201272361764268,
+    "median_value_bound_width_usd": 3.999930868303636e-06,
+    "midpoint_pct": 175.0,
+    "right_pct": 200
+  }
+]
