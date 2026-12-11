@@ -148,10 +148,14 @@ def run(net, out, *, target, fleet_cap, cg_seconds, mip_seconds, batch_size=30, 
 
     def violated():
         out_keys = []
+        values = None
         for k, items in incidence.items():
             if k in cap_rows:
                 continue
-            load = sum(v.X * c for v, c in items)
+            if values is None:
+                # Fresh after each solve; preserve the original per-row summation order.
+                values = {id(v): x for v, x in zip(variables, m.getAttr('X', variables))}
+            load = sum(values[id(v)] * c for v, c in items)
             if load > plugs[k[0]] + viol_tol:
                 out_keys.append(k)
         return out_keys
