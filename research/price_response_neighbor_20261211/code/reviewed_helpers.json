@@ -1,0 +1,102 @@
+{
+  "audit_giro_known_columns": {
+    "file": "audit_giro_known_columns.py",
+    "sha256": "f4f18439c303962f2e6276306e06481aef326d4da331eb9a289828dfdb0ba4fb"
+  },
+  "build_tariff_response_manifest": {
+    "file": "build_tariff_response_manifest.py",
+    "sha256": "9292ae30ba59d0a26547dd90e833e7437b658d970947bc598116b0bfce0608d7"
+  },
+  "capacity_event_pricer": {
+    "file": "capacity_event_pricer.py",
+    "sha256": "eec8fe4c2799b2582a8165e122a55726af7b250793866a7206b1f7fba99fd58c"
+  },
+  "config": {
+    "file": "config.py",
+    "sha256": "afda984ccfc503f51dfc042f68d28716947ff9f78bf835038f9c20b9c2e62b06"
+  },
+  "cover_to_partition": {
+    "file": "cover_to_partition.py",
+    "sha256": "f27ca6f53d91e1dae92b6a267f6d1e2560d7494f527a029abb792d6c3337eb44"
+  },
+  "durable_io": {
+    "file": "durable_io.py",
+    "sha256": "182afa650d3ff17866eff0ecf86e32e6ad11a486130c70d1b7b0e637901a669b"
+  },
+  "evaluate_blocks": {
+    "file": "evaluate_blocks.py",
+    "sha256": "adc12b5a2b159d08fc8ce668f945c4aa318c1de6d8b0940cd7ac0f88d0e1d4b0"
+  },
+  "evaluate_blocks_judge": {
+    "file": "evaluate_blocks_v7.py",
+    "sha256": "94c392eef3bd2abfe1a8a0718e7fb03c7de2404735b6cc80341439a43451d6c4"
+  },
+  "evaluate_blocks_v3": {
+    "file": "evaluate_blocks_v3.py",
+    "sha256": "b9fead81825cef45d3cd8bc0159aa07b50623c05bd9749c314bc9de870c80559"
+  },
+  "event_pricer_network": {
+    "file": "event_pricer_network.py",
+    "sha256": "bfa56f994ebba94c132869a07c13f57b47286eb1a22d3e8503f0d21cb2c92dfd"
+  },
+  "expanded_path_realization": {
+    "file": "expanded_path_realization.py",
+    "sha256": "5df7a4ea46a0ac8b9b790f5323442a838341a437fd8c9ddeae314d1248529167"
+  },
+  "fixed_duty_continuous_optimizer": {
+    "file": "fixed_duty_continuous_optimizer.py",
+    "sha256": "79828f1fd51e132332b7298a17bc772fb6c1ee5af8855f71c8b288088144611f"
+  },
+  "fixed_duty_expanded_optimizer": {
+    "file": "fixed_duty_expanded_optimizer.py",
+    "sha256": "21ec0e5a234cce031a0565eef214d4672c290084583b627ee8bf217c89bf3026"
+  },
+  "make_giro_seed_routes": {
+    "file": "make_giro_seed_routes.py",
+    "sha256": "933b8ccd84fd4c3ee2129b1b690b8d55e56d34f08a4230bc96b47d2911a7b242"
+  },
+  "master_lp_scipy": {
+    "file": "master_lp_scipy.py",
+    "sha256": "56c5dbdf82a92c8557081c07157a70e36419fb94d91507da21b3b28a979d499d"
+  },
+  "matching_init": {
+    "file": "matching_init.py",
+    "sha256": "b42f758326b740d30300c82670da9067e10b1a256a405f9c1702fb8fec0b789b"
+  },
+  "prepare_k40_giro40_partition": {
+    "file": "prepare_k40_giro40_partition.py",
+    "sha256": "000ceefb75035f52244f207c5bce7d94f058e69b045612f0acca01c78a912ffd"
+  },
+  "pricing_dp_og": {
+    "file": "pricing_dp_og.py",
+    "sha256": "a7b4a5a5053543166aa5db9d948de28f1708f28e31c0b047f3f1e0ff8bda4871"
+  },
+  "rerealize_routes": {
+    "file": "rerealize_routes.py",
+    "sha256": "aeee15ea0ed6587dcbc5d20eca7567f13dccafd2840340fc726ed75c74a73472"
+  },
+  "run_exact_pool_mip": {
+    "file": "run_exact_pool_mip.py",
+    "sha256": "1abec921528527136a058c3336a925a15c5246350297d84a8fb614d842d88e05"
+  },
+  "run_terminal_energy_cg": {
+    "file": "run_terminal_energy_cg.py",
+    "sha256": "1f5082b33655164636b7ef2bc4485bdf527d8d968dc6305c15b2c14da80c785d"
+  },
+  "station_power": {
+    "file": "station_power.py",
+    "sha256": "840f1de86cdba33474d5b4a52b5cc3604115a71483bd90327ff92ee16dc4e71d"
+  },
+  "tariff_response_core": {
+    "file": "tariff_response_core.py",
+    "sha256": "26aaa0a0cd4174dab553615d78231ee19bd02479a9d933cdeb2a6f0abe364e62"
+  },
+  "terminal_energy_pricer": {
+    "file": "terminal_energy_pricer.py",
+    "sha256": "987ac3dc50901868eb962c14d71766101071d2e7f1f474b9b52276e25cce0ad0"
+  },
+  "utils_v2": {
+    "file": "utils_v2.py",
+    "sha256": "9bb5f7d29144c6c7436380c6cbb3cfe98f3b1ae4b7adf6d570008ff1685bfd90"
+  }
+}
