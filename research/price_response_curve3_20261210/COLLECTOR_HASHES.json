@@ -1,0 +1,14 @@
+{
+  "schema": "curve3-collector-source-v1",
+  "files": {
+    "COLLECTOR.md": "8663946773e3912f91210472a3072363bce1910ad056087a17e23e9e0b408b97",
+    "code/collect_plans_v7.py": "1d859efed0c5276625b5355ac103741774629a9e9819a85404017e81de544891",
+    "code/cost_plan_v7.py": "abab0d544407ed3037e7004e55d8d57b349e404fa741a33d16e927ae4e7d70bd",
+    "code/repair_trip_sequences.py": "990ac8e17b24737ae039bfa43eb5ff9d0e3332128746409f46fd6d972a839d6b",
+    "tests/run_collector_tests.py": "64b362c6623d793f1baa0d726cd93ce3fc1dbd8071db9fa1ce770c8920f7da9e",
+    "tests/test_collect_plans_v7.py": "7b11ce3aa6c6fa3d6ca908a2ca426e9fe76d80e5d00ba40fe235e7f0fe63b192",
+    "tests/test_collector_joint_physics.py": "f0d37fafdaf912d6e7ca7588e8c1e6a10752c385af86888824bd9e0fbede1155",
+    "tests/test_cost_plan_v7.py": "f4ddeb53e0f600fb6e8c05a6e938badee2f51ebc7e775feee8ccdfea2f276348",
+    "tests/test_repair_trip_sequences.py": "ecd1b5e86c88de5638d063efd875f3f39c89b30d1d78594f3d6d74a6905bb1fc"
+  }
+}
