@@ -1,0 +1,93 @@
+{
+  "schema": "curve-analysis-native-verification-v1",
+  "execution_commit": "ce8bb1e8b74c1f8160c8f5bfac14d894f336020c",
+  "cluster": "Unicorn",
+  "job_id": 810646,
+  "slurm_state": "COMPLETED",
+  "exit_code": "0:0",
+  "tests": 63,
+  "all_passed": true,
+  "suites": [
+    {
+      "test": "test_adapt_curve_collection.py",
+      "passed": true,
+      "test_count": 14
+    },
+    {
+      "test": "test_collect_peak_common_v7.py",
+      "passed": true,
+      "test_count": 12
+    },
+    {
+      "test": "test_curve_tariff_masks.py",
+      "passed": true,
+      "test_count": 7
+    },
+    {
+      "test": "test_curve_own_pipeline.py",
+      "passed": true,
+      "test_count": 12
+    },
+    {
+      "test": "test_curve_analysis.py",
+      "passed": true,
+      "test_count": 18
+    }
+  ],
+  "source_hashes": {
+    "code/adapt_curve_collection.py": "6bd2fe06831c5c6c7f9bfb477d2a8e25e6ab676a5fe7117e5f8af877f619e8a9",
+    "code/collect_peak_common_v7.py": "c2ff32e685cac0e3d23b9cf28b05938174d7490725d15b51b2bdd7938f432cb5",
+    "code/collect_plans_v7.py": "1d859efed0c5276625b5355ac103741774629a9e9819a85404017e81de544891",
+    "code/compare_charging_physics.py": "e5ea865c68b1249454e340d02403e95b071b23bbff78d2354c13bef96958ecc9",
+    "code/cost_plan_v7.py": "abab0d544407ed3037e7004e55d8d57b349e404fa741a33d16e927ae4e7d70bd",
+    "code/curve_analysis_core.py": "67c43f348f239871995a0d8a7c7e9699f811c586e5ba9eae36e6fad0fdda0d89",
+    "code/curve_tariff_masks.py": "a5c5bdf4c27085ded61bb7c69a6b4d33036d0c604303585f60651297a1d57d85",
+    "code/prepare_curve_own.py": "9f08f01566cefe33d10081f2713f285d7b4228247083026a7a1cf3018302d56e",
+    "code/rebuild_curve_analysis.py": "36beee3991dc9c64ea7bb5fbbe7ffb46fcd8acb3dc5e36f28bbe998c7a1f6ef0",
+    "code/repair_trip_sequences.py": "990ac8e17b24737ae039bfa43eb5ff9d0e3332128746409f46fd6d972a839d6b",
+    "code/run_curve_go_nogo.py": "7ee433c16636c6b312e2a71765bc33d09e758cd97912535dfe59d048239491bc",
+    "code/run_gen_curve3.py": "a97085de8bcec86a6dece5875c55e9102baaac878b8b9b2ade4c1660e1576e3a",
+    "code/test_v7_curve_off.py": "34127d2aa443156b8e3f99ce28373c507b5885b6fcc20e678bdc3a3dec20f195",
+    "code/validate_selection_curve3.py": "5d72264c1cd8d8d8c8c55c38793d4bcfbae50d6c1fd7a3d154fcf69a1da43afb",
+    "code_judge/evaluate_blocks.py": "adc12b5a2b159d08fc8ce668f945c4aa318c1de6d8b0940cd7ac0f88d0e1d4b0",
+    "code_judge/evaluate_blocks_v3.py": "b9fead81825cef45d3cd8bc0159aa07b50623c05bd9749c314bc9de870c80559",
+    "code_judge/evaluate_blocks_v7.py": "94c392eef3bd2abfe1a8a0718e7fb03c7de2404735b6cc80341439a43451d6c4",
+    "tests/run_collector_tests.py": "64b362c6623d793f1baa0d726cd93ce3fc1dbd8071db9fa1ce770c8920f7da9e",
+    "tests/run_fix_tests.py": "bfcb56e56b0f76bfb1a711193aa464641b7ac5f50f54d37e07a0e9a1d21da537",
+    "tests/runner_env.py": "fdb107394c3f01726320a2522680cd65c7ee69b4cb80bb0c48d8707ea75e80ca",
+    "tests/test_adapt_curve_collection.py": "59771f72883d851f97af522f9a3d75098ec8f3d976dc39b5c210850ac7009e14",
+    "tests/test_collect_peak_common_v7.py": "f86a2f23a0ce46c1500c5723d762f28a2f2190e8d4941d8ef75d4861399a5c6d",
+    "tests/test_collect_plans_v7.py": "7b11ce3aa6c6fa3d6ca908a2ca426e9fe76d80e5d00ba40fe235e7f0fe63b192",
+    "tests/test_collector_joint_physics.py": "f0d37fafdaf912d6e7ca7588e8c1e6a10752c385af86888824bd9e0fbede1155",
+    "tests/test_cost_plan_v7.py": "f4ddeb53e0f600fb6e8c05a6e938badee2f51ebc7e775feee8ccdfea2f276348",
+    "tests/test_curve_analysis.py": "5178d1ba076f68d1a7551e28f420230aa819fef6898d04480101676aa189c83f",
+    "tests/test_curve_own_pipeline.py": "5078bddf4cb16e771ecf7590d5b7eb6d1eb3a5b3f31a8a10f48cdbb6fb524278",
+    "tests/test_curve_tariff_masks.py": "e575925081116905e2e6472912bcc1c504717612f1706620d30ed355a7e61350",
+    "tests/test_r1_runner_receipt.py": "bb49dc3368645f61e931fde3053a11ef55764bd0fa89c4fca9f89db2a1783972",
+    "tests/test_r2_selection_kind.py": "9cfdefd5a6968b618d4051944bf21137e4841d9aa8790d80e74ec500a5ef189c",
+    "tests/test_r3_giro_copies.py": "821b2eee4a89a566ce1b4bb3f540253aab971b8e68febf0d4a839c0d361d0800",
+    "tests/test_r4_curve_off_gate.py": "5e37fa847833cf787dfe7d5e303022d26f7077be65ae5e4d556a379ab876a56d",
+    "tests/test_r5_tree_digest.py": "f3ce3842e21101e71f22a6ff475e287b2f2d813e384ab93cc24db2e010353dbb",
+    "tests/test_r6_canonical_schedule.py": "11fb6edd67d88f7435ff67b0fe0cabc16c2e8620b223a5bbcb3c94367b124e79",
+    "tests/test_r7_resume_guard.py": "eb67c7dc4aefc86b788b50a85755e9e6f8942be1d721341dcc7a5ce30b3b5be9",
+    "tests/test_repair_trip_sequences.py": "ecd1b5e86c88de5638d063efd875f3f39c89b30d1d78594f3d6d74a6905bb1fc",
+    "tests/test_runner_controls.py": "38f03027f360719b9280ee0d1e6f64964b8353ffd18b242b0783e56d34556455",
+    "tests/test_runner_processes.py": "9f5c5393dcf7e4d0dc884000eabf8e315ed96118fc3853e1426db43b4fdd3b11",
+    "tests/test_v7_judge_physics.py": "30ac726a00bdfd83387582214ea4f6b2b63417c18746dc2327b910ff21c49344",
+    "tests/test_validator_fail_closed.py": "8735663e558b2d0e6287abebbfac15f19b52393543f6fe12cfb027625af1d83a",
+    "tests/test_validator_real_replay.py": "8573a1ec3933294e1db750cd1f82f28372e5395e9b338872cef6998a28c0d486",
+    "tests/validator_env.py": "59cb41cc866a75f62ddc326da84564806a44eab40b9f736db2e820c94a939978"
+  },
+  "historical_recount": {
+    "plans": 251,
+    "cost_cells": 3765,
+    "selection_cells": 135,
+    "passed": true
+  },
+  "limits": [
+    "Native curve collection and real-data report are not finished.",
+    "Tests do not establish any new savings or global routing optimum.",
+    "Actual figures require rendered-page visual inspection before external publication."
+  ],
+  "setup_recovery": "The first setup gate stopped before tests because legacy analysis scripts were local only; a separate authenticated historical view resolved this without changing existing files or experiment settings."
+}
